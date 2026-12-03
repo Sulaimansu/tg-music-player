@@ -73,3 +73,9 @@ class BotMsg(
 )
 
 data class Me(val name: String, val username: String, val bio: String, val photoId: Int, val videoId: Int = 0)
+
+data class PItem(val chatId: Long, val messageId: Long, val title: String, val artist: String) {
+    val key: String get() = "$chatId:$messageId"
+    companion object { fun of(t: Track) = PItem(t.chatId, t.messageId, t.title, t.artist) }
+}
+data class Playlist(val id: String, val name: String, val created: Long, val items: List<PItem>)

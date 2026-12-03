@@ -116,6 +116,9 @@ private val ar: Map<String, String> = mapOf(
     "Cover pulse" to "نبض الكوفر", "Animated profile photo" to "صورة البروفايل المتحركة", "Particles" to "الشظايا", "Off" to "إيقاف", "Embers" to "شرر", "Ash" to "رماد", "Snow" to "ثلج", "Fireflies" to "يراعات", "Bubbles" to "فقاعات",
     "Show source on song rows" to "إظهار المصدر في صفوف الأغاني", "Shows the chat or channel name under each song." to "يعرض اسم المحادثة أو القناة تحت كل أغنية.",
     "Name Z-A" to "الاسم ي-أ", "Name A-Z" to "الاسم أ-ي", "Most songs" to "الأكثر أغاني", "Fewest songs" to "الأقل أغاني", "Unmerge" to "فك الدمج", "Merge" to "دمج", "Merge artists" to "دمج الفنانين", "Name to show" to "الاسم المعروض",
+    "Playlists" to "قوائم التشغيل", "Playlist name" to "اسم القائمة", "New playlist" to "قائمة جديدة", "Create" to "إنشاء", "Add to playlist" to "إضافة إلى قائمة تشغيل", "Rename playlist" to "إعادة تسمية القائمة", "Save" to "حفظ", "Delete playlist" to "حذف القائمة", "The songs stay in your library." to "الأغاني تبقى في مكتبتك.",
+    "Empty playlist. Select songs in a list and choose Add to playlist." to "القائمة فارغة. حدد أغاني من أي قائمة واختر إضافة إلى قائمة تشغيل.", "No playlists yet" to "لا توجد قوائم تشغيل بعد",
+    "Remove" to "إزالة", "Remove from playlist" to "إزالة من القائمة", "Move up" to "تحريك للأعلى", "Move down" to "تحريك للأسفل", "All" to "الكل", "Hide" to "إخفاء", "Rename" to "إعادة تسمية", "Delete" to "حذف", "Play" to "تشغيل",
     "Roboto" to "Roboto",
 )
 

@@ -376,7 +376,7 @@ fun LibraryScreen(vm: AppViewModel, openSources: () -> Unit, openStory: () -> Un
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var mode by rememberSaveable { mutableStateOf("songs") }
-    val modes = remember { listOf("songs", "top", "recent", "artists", "albums", "genres", "sources", "time") }
+    val modes = remember { listOf("songs", "top", "recent", "playlists", "artists", "albums", "genres", "sources", "time") }
     val pager = androidx.compose.foundation.pager.rememberPagerState(initialPage = modes.indexOf(mode).coerceAtLeast(0)) { modes.size }
     LaunchedEffect(pager) { snapshotFlow { pager.currentPage }.collect { mode = modes[it] } }
     var query by rememberSaveable { mutableStateOf("") }
@@ -418,7 +418,7 @@ fun LibraryScreen(vm: AppViewModel, openSources: () -> Unit, openStory: () -> Un
     val filtered = listFor(mode)
     val aliasesNow by Library.artistAliases.collectAsState()
     val artSort by Settings.artistSort.collectAsState()
-    val groups = remember(filtered, mode, aliasesNow, artSort) { if (mode == "songs" || mode == "top" || mode == "recent") emptyList() else groupTracks(mode, filtered) }
+    val groups = remember(filtered, mode, aliasesNow, artSort) { if (mode == "songs" || mode == "top" || mode == "recent" || mode == "playlists") emptyList() else groupTracks(mode, filtered) }
 
     val focusMgr = androidx.compose.ui.platform.LocalFocusManager.current
     Column(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { focusMgr.clearFocus() } }) {
@@ -429,7 +429,7 @@ fun LibraryScreen(vm: AppViewModel, openSources: () -> Unit, openStory: () -> Un
             if (drill != null) IconButton(onClick = { drill = null }) { Icon(Ic.Back, "Back") }
             Text(
                 tr(drill?.let { d -> groups.firstOrNull { it.key == d }?.label ?: d } ?: when (mode) {
-                    "top" -> "Most played"; "recent" -> "Recent (24 h)"; "artists" -> "Artists"; "albums" -> "Albums"; "genres" -> "Genres"; "sources" -> "Sources"; "time" -> "Timeline"; else -> "Songs"
+                    "top" -> "Most played"; "recent" -> "Recent (24 h)"; "playlists" -> "Playlists"; "artists" -> "Artists"; "albums" -> "Albums"; "genres" -> "Genres"; "sources" -> "Sources"; "time" -> "Timeline"; else -> "Songs"
                 }),
                 style = MaterialTheme.typography.titleLarge,
                 maxLines = 1,
@@ -445,7 +445,7 @@ fun LibraryScreen(vm: AppViewModel, openSources: () -> Unit, openStory: () -> Un
             IconButton(onClick = { vm.sync(full = false) }) { Icon(Ic.Refresh, "Sync") }
         }
         if (drill == null) Row(Modifier.fillMaxWidth().padding(bottom = 2.dp), horizontalArrangement = Arrangement.Center) {
-            listOf("songs", "top", "recent", "artists", "albums", "genres", "sources", "time").forEach { m ->
+            listOf("songs", "top", "recent", "playlists", "artists", "albums", "genres", "sources", "time").forEach { m ->
                 Box(Modifier.padding(horizontal = 3.dp).size(if (m == mode) 7.dp else 5.dp).clip(CircleShape).background(if (m == mode) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant))
             }
         }
@@ -473,7 +473,7 @@ fun LibraryScreen(vm: AppViewModel, openSources: () -> Unit, openStory: () -> Un
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 listOf(
-                    "songs" to "Songs", "top" to "Most played", "recent" to "Recent", "artists" to "Artists", "albums" to "Albums", "genres" to "Genres",
+                    "songs" to "Songs", "top" to "Most played", "recent" to "Recent", "playlists" to "Playlists", "artists" to "Artists", "albums" to "Albums", "genres" to "Genres",
                     "sources" to "Sources", "time" to "Timeline",
                 ).forEach { (k, l) ->
                     FilterChip(selected = mode == k, onClick = { scope.launch { pager.animateScrollToPage(modes.indexOf(k)) } }, label = { Text(tr(l)) })
@@ -500,7 +500,7 @@ fun LibraryScreen(vm: AppViewModel, openSources: () -> Unit, openStory: () -> Un
         ) { page ->
             val m = modes[page]
             val filtered = listFor(m)
-            val groups = remember(filtered, m, aliasesNow, artSort) { if (m == "songs" || m == "top" || m == "recent") emptyList() else groupTracks(m, filtered) }
+            val groups = remember(filtered, m, aliasesNow, artSort) { if (m == "songs" || m == "top" || m == "recent" || m == "playlists") emptyList() else groupTracks(m, filtered) }
             Box(Modifier.fillMaxSize()) {
             when {
                 sources.isEmpty() -> Center {
@@ -514,6 +514,7 @@ fun LibraryScreen(vm: AppViewModel, openSources: () -> Unit, openStory: () -> Un
                         OutlinedButton(onClick = openSources) { Text(tr("Choose sources")) }
                     }
                 }
+                m == "playlists" -> PlaylistsPage(vm)
                 filtered.isEmpty() -> Center {
                     Text(
                         tr(if (qd.isNotBlank()) "No results" else if (syncing != null) "Collecting tracks..." else if (offline) "Nothing downloaded yet" else "No tracks found"),
@@ -675,14 +676,34 @@ private fun sortLabel(s: String) = when (s) {
 }
 
 @Composable
-private fun TrackList(vm: AppViewModel, list: List<Track>) {
+fun TrackList(vm: AppViewModel, list: List<Track>, playlistId: String? = null) {
     val np by vm.nowPlaying.collectAsState()
     val downloaded by Library.downloaded.collectAsState()
     val likedSet by Library.liked.collectAsState()
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     val fmL = androidx.compose.ui.platform.LocalFocusManager.current
     LaunchedEffect(listState.isScrollInProgress) { if (listState.isScrollInProgress) fmL.clearFocus() }
-    LazyColumn(Modifier.fillMaxSize(), state = listState) {
+    var sel by remember { mutableStateOf(setOf<String>()) }
+    var pick by remember { mutableStateOf(false) }
+    BackHandler(enabled = sel.isNotEmpty()) { sel = emptySet() }
+    // a list that changes under a selection (search, filters) drops the selection
+    LaunchedEffect(list) { if (sel.isNotEmpty()) sel = sel.filter { k -> list.any { it.key == k } }.toSet() }
+    Column(Modifier.fillMaxSize()) {
+    if (sel.isNotEmpty()) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = { sel = emptySet() }) { Icon(Ic.Close, "Cancel") }
+            Text(tr("${sel.size} selected"), Modifier.weight(1f))
+            TextButton(onClick = { sel = list.map { it.key }.toSet() }) { Text(tr("All")) }
+            if (playlistId != null) TextButton(onClick = { Library.removeFromPlaylist(playlistId, sel); sel = emptySet() }) { Text(tr("Remove")) }
+            else TextButton(onClick = {
+                val keys = list.filter { it.key in sel }.flatMap { Dedupe.keysOf(it) }
+                Library.hide(keys); sel = emptySet()
+            }) { Text(tr("Hide")) }
+            Button(onClick = { pick = true }) { Text(tr("Add to playlist")) }
+        }
+    }
+    if (pick) PlaylistPicker(list.filter { it.key in sel }, onDone = { pick = false; if (it) sel = emptySet() })
+    LazyColumn(Modifier.weight(1f), state = listState) {
         items(list.size, key = { list[it].key }) { i ->
             val t = list[i]
             val current = np.hasItem && np.key == t.key
@@ -690,7 +711,11 @@ private fun TrackList(vm: AppViewModel, list: List<Track>) {
             val isDown = t.key in downloaded
             Row(
                 Modifier.fillMaxWidth().animateItem()
-                    .combinedClickable(onClick = { vm.playQueue(list, i) }, onLongClick = { menu = true })
+                    .background(if (t.key in sel) MaterialTheme.colorScheme.primaryContainer else androidx.compose.ui.graphics.Color.Transparent)
+                    .combinedClickable(
+                        onClick = { if (sel.isNotEmpty()) sel = if (t.key in sel) sel - t.key else sel + t.key else vm.playQueue(list, i) },
+                        onLongClick = { sel = if (t.key in sel) sel - t.key else sel + t.key },
+                    )
                     .padding(start = 16.dp, top = 6.dp, bottom = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -732,11 +757,17 @@ private fun TrackList(vm: AppViewModel, list: List<Track>) {
                             text = { Text(tr(if (Dedupe.isLiked(t, likedSet)) "Unlike" else "Like")) },
                             onClick = { vm.toggleLike(t); menu = false },
                         )
-                        DropdownMenuItem(text = { Text(tr("Hide song")) }, onClick = { Library.hide(Dedupe.keysOf(t)); menu = false })
+                        DropdownMenuItem(text = { Text(tr("Add to playlist")) }, onClick = { sel = setOf(t.key); pick = true; menu = false })
+                        if (playlistId != null) {
+                            DropdownMenuItem(text = { Text(tr("Move up")) }, onClick = { Library.moveInPlaylist(playlistId, t.key, -1); menu = false })
+                            DropdownMenuItem(text = { Text(tr("Move down")) }, onClick = { Library.moveInPlaylist(playlistId, t.key, 1); menu = false })
+                            DropdownMenuItem(text = { Text(tr("Remove from playlist")) }, onClick = { Library.removeFromPlaylist(playlistId, setOf(t.key)); menu = false })
+                        } else DropdownMenuItem(text = { Text(tr("Hide song")) }, onClick = { Library.hide(Dedupe.keysOf(t)); menu = false })
                     }
                 }
             }
         }
+    }
     }
 }
 

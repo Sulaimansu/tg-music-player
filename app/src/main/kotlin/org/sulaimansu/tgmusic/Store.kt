@@ -144,6 +144,45 @@ object Library {
         writeAtomic(name, a.toString())
     }
     fun setLiked(key: String, yes: Boolean) { liked.update { if (yes) it + key else it - key }; val s = liked.value; Thread { saveSet("liked.json", s) }.start() }
+    /** Playlists. Items carry the Telegram chat and message ids (and title/artist), so a playlist can later be shared as a file and rebuilt on another device. */
+    val playlists = MutableStateFlow<List<Playlist>>(emptyList())
+    private fun savePlaylists(l: List<Playlist>) {
+        val arr = JSONArray()
+        for (p in l) {
+            val items = JSONArray()
+            for (i in p.items) items.put(JSONObject().put("c", i.chatId).put("m", i.messageId).put("t", i.title).put("a", i.artist))
+            arr.put(JSONObject().put("id", p.id).put("name", p.name).put("created", p.created).put("items", items))
+        }
+        writeAtomic("playlists.json", JSONObject().put("v", 1).put("playlists", arr).toString())
+    }
+    private fun updatePlaylists(f: (List<Playlist>) -> List<Playlist>) {
+        val n = f(playlists.value)
+        playlists.value = n
+        Thread { savePlaylists(n) }.start()
+    }
+    fun createPlaylist(name: String, tracks: Collection<Track> = emptyList()): String {
+        val id = "pl_" + System.currentTimeMillis().toString(36) + (0..999).random()
+        updatePlaylists { it + Playlist(id, name.trim(), System.currentTimeMillis(), tracks.map { t -> PItem.of(t) }.distinctBy { i -> i.key }) }
+        return id
+    }
+    fun renamePlaylist(id: String, name: String) = updatePlaylists { l -> l.map { if (it.id == id) it.copy(name = name.trim()) else it } }
+    fun deletePlaylist(id: String) = updatePlaylists { l -> l.filter { it.id != id } }
+    fun addToPlaylist(id: String, tracks: Collection<Track>) = updatePlaylists { l ->
+        l.map { p -> if (p.id != id) p else { val have = p.items.map { it.key }.toSet(); p.copy(items = p.items + tracks.filter { it.key !in have }.map { PItem.of(it) }.distinctBy { it.key }) } }
+    }
+    fun removeFromPlaylist(id: String, keys: Set<String>) = updatePlaylists { l -> l.map { if (it.id == id) it.copy(items = it.items.filter { i -> i.key !in keys }) else it } }
+    fun moveInPlaylist(id: String, key: String, delta: Int) = updatePlaylists { l ->
+        l.map { p ->
+            if (p.id != id) p else {
+                val a = p.items.toMutableList()
+                val i = a.indexOfFirst { it.key == key }
+                val j = i + delta
+                if (i >= 0 && j in a.indices) { val x = a.removeAt(i); a.add(j, x) }
+                p.copy(items = a)
+            }
+        }
+    }
+
     /** Artist merges chosen by the user: normalized artist name -> name to show. Applied when grouping, so re-indexing never undoes it. */
     val artistAliases = MutableStateFlow<Map<String, String>>(emptyMap())
     private fun saveAliases(m: Map<String, String>) {
@@ -219,6 +258,15 @@ object Library {
         for ((fn, flow) in listOf("liked.json" to liked, "saved.json" to saved, "hidden.json" to hidden, "downloaded.json" to downloaded)) {
             readJson(fn) { txt -> val a = JSONArray(txt); (0 until a.length()).map { a.getString(it) }.toSet() }?.let { flow.value = it }
         }
+        readJson("playlists.json") { txt ->
+            val arr = JSONObject(txt).getJSONArray("playlists")
+            (0 until arr.length()).map { i ->
+                val o = arr.getJSONObject(i)
+                val its = o.getJSONArray("items")
+                Playlist(o.getString("id"), o.getString("name"), o.optLong("created", 0L),
+                    (0 until its.length()).map { j -> val x = its.getJSONObject(j); PItem(x.getLong("c"), x.getLong("m"), x.optString("t", ""), x.optString("a", "")) })
+            }
+        }?.let { playlists.value = it }
         readJson("artist_alias.json") { txt -> val o = JSONObject(txt); o.keys().asSequence().associateWith { o.getString(it) } }?.let { artistAliases.value = it }
         readJson("plays.json") { txt -> val o = JSONObject(txt); o.keys().asSequence().associateWith { o.getInt(it) } }?.let { plays.value = it }
         sp.edit().putInt("schema", SCHEMA).apply()
