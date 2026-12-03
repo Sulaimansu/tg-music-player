@@ -219,22 +219,45 @@ fun StoryScreen(vm: AppViewModel, np: NowPlaying, onClose: () -> Unit) {
 
 private fun fmtMs(ms: Long): String { val s = (ms / 1000).coerceAtLeast(0); return "%d:%02d".format(s / 60, s % 60) }
 
-/** Decorative bars that dance while the song plays and double as the progress line. They are driven by time and play state, not by audio analysis. */
+/** Bars driven by the real audio spectrum (decoded PCM, no microphone). Falls back to a gentle animation when no audio data arrives. Played bars are bright, so it doubles as the progress line. */
 @Composable
 private fun Visualizer(np: NowPlaying, pos: Long, modifier: Modifier) {
-    val phase by rememberInfiniteTransition(label = "viz").animateFloat(
-        0f, 1f, infiniteRepeatable(tween(2400, easing = LinearEasing)), label = "ph",
-    )
-    val amp by androidx.compose.animation.core.animateFloatAsState(if (np.isPlaying) 1f else 0.12f, tween(500), label = "amp")
-    val frac = if (np.durationMs > 0) (pos.toFloat() / np.durationMs).coerceIn(0f, 1f) else 0f
     val n = 44
+    val vals = remember { FloatArray(n) }
+    var tick by remember { mutableStateOf(0L) }
+    LaunchedEffect(np.isPlaying) {
+        var last = 0L
+        while (true) {
+            val now = androidx.compose.runtime.withFrameNanos { it }
+            val dt = if (last == 0L) 0.016f else ((now - last) / 1e9f).coerceAtMost(0.05f)
+            last = now
+            val live = np.isPlaying && Spectrum.live
+            val b = Spectrum.bands
+            val ph = now / 1e9f
+            for (i in 0 until n) {
+                val target = if (live) {
+                    val x = i * (Spectrum.BANDS - 1f) / (n - 1)
+                    val lo = x.toInt(); val hi = (lo + 1).coerceAtMost(Spectrum.BANDS - 1)
+                    val v = b[lo] + (b[hi] - b[lo]) * (x - lo)
+                    v * v * 0.35f + v * 0.65f
+                } else if (np.isPlaying) {
+                    0.2f + 0.15f * (1f + sin(ph * 3f + i * 0.5f))
+                } else 0f
+                val cur = vals[i]
+                // fast attack, slow release
+                val k = if (target > cur) 1f - Math.exp((-dt * 30f).toDouble()).toFloat() else 1f - Math.exp((-dt * 7f).toDouble()).toFloat()
+                vals[i] = cur + (target - cur) * k
+            }
+            tick = now
+        }
+    }
+    val frac = if (np.durationMs > 0) (pos.toFloat() / np.durationMs).coerceIn(0f, 1f) else 0f
     Canvas(modifier) {
+        tick.hashCode()
         val gap = 4.dp.toPx()
         val w = (size.width - gap * (n - 1)) / n
         for (i in 0 until n) {
-            val a = phase * 2f * PI.toFloat()
-            val v = 0.5f + 0.5f * (0.55f * sin(a * 2 + i * 0.55f) + 0.45f * sin(a * 3 - i * 0.9f + 1.3f))
-            val h = (0.14f + 0.86f * abs(v) * amp).coerceIn(0.08f, 1f) * size.height
+            val h = (0.06f + 0.94f * vals[i]).coerceIn(0.06f, 1f) * size.height
             val played = (i + 0.5f) / n <= frac
             drawRoundRect(
                 color = if (played) Color.White else Color(0x55FFFFFF),
