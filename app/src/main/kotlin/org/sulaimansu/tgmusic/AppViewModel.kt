@@ -363,7 +363,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val art = artworkBytes(t) ?: return@launch
             for (i in 0 until p.mediaItemCount) {
                 val item = p.getMediaItemAt(i)
-                if (item.mediaId == t.key) p.replaceMediaItem(i, withArtwork(item, art))
+                if (item.mediaId == t.key && i != p.currentMediaItemIndex) p.replaceMediaItem(i, withArtwork(item, art))
             }
         }
     }
