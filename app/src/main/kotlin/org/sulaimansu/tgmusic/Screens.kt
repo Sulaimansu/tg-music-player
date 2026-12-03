@@ -482,7 +482,7 @@ fun SourcesScreen(vm: AppViewModel) {
     val localIds = local.map { it.id }.toSet()
     val extra = results.filter { it.id !in localIds && (kind == "all" || it.kind == kind) }
     val selIds = selected.map { it.id }.toSet()
-    val shown = (local.sortedByDescending { it.id in selIds } + extra)
+    val shown = local + extra
 
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -523,7 +523,14 @@ fun SourcesScreen(vm: AppViewModel) {
                         Column(Modifier.weight(1f)) {
                             Text(c.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
                             Text(
-                                kindLabel(c.kind) + (counts[c.id]?.let { "  \u2022  $it tracks" } ?: ""),
+                                kindLabel(c.kind) + (counts[c.id]?.let { "  \u2022  $it tracks" } ?: "") +
+                                    (selected.firstOrNull { it.id == c.id }?.let { sr ->
+                                        when {
+                                            sr.lastSync > 0 -> "  \u2022  synced " + android.text.format.DateUtils.getRelativeTimeSpanString(sr.lastSync, System.currentTimeMillis(), android.text.format.DateUtils.MINUTE_IN_MILLIS)
+                                            sr.resumeFilter > 0 || sr.resumeFrom != 0L -> "  \u2022  first scan unfinished"
+                                            else -> ""
+                                        }
+                                    } ?: ""),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )

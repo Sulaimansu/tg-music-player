@@ -291,14 +291,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun rebuildIndex() {
-        Library.sources.value = Library.sources.value.map { it.copy(fullySynced = false, mark = 0L) }
+        Library.sources.value = Library.sources.value.map { it.copy(fullySynced = false, mark = 0L, resumeFilter = 0, resumeFrom = 0L, resumeMark = 0L) }
         sync(full = true)
     }
 
     fun clearIndex() {
         syncJob?.cancel()
         syncing.value = null
-        Library.sources.value = Library.sources.value.map { it.copy(fullySynced = false, mark = 0L) }
+        Library.sources.value = Library.sources.value.map { it.copy(fullySynced = false, mark = 0L, resumeFilter = 0, resumeFrom = 0L, resumeMark = 0L) }
         Library.tracks.value = emptyList()
         Library.downloaded.value = emptySet()
         viewModelScope.launch(Dispatchers.IO) { Library.saveSources(); Library.saveTracks(); Library.saveDownloaded() }
@@ -321,12 +321,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun syncSource(src: SourceRef, full: Boolean) {
         c.getChat(chatId = src.id)
         val incremental = !full && src.fullySynced
-        var newMark = src.mark
+        val resuming = !full && !incremental && (src.resumeFilter > 0 || src.resumeFrom != 0L)
+        var newMark = if (resuming) maxOf(src.mark, src.resumeMark) else src.mark
         var ok = true
         val filters = listOf<SearchMessagesFilter>(SearchMessagesFilterAudio(), SearchMessagesFilterDocument())
-        for (filter in filters) {
-            var from = 0L
-            var first = true
+        for ((fi, filter) in filters.withIndex()) {
+            if (resuming && fi < src.resumeFilter) continue
+            val resumeHere = resuming && fi == src.resumeFilter
+            var from = if (resumeHere) src.resumeFrom else 0L
+            var first = !resumeHere
+            var pages = 0
             while (true) {
                 val r = c.searchChatMessages(
                     chatId = src.id,
@@ -354,14 +358,26 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 syncing.value = "${src.title}: ${Library.tracks.value.count { it.chatId == src.id }}"
                 if (incremental && found.messages.minOf { it.id } <= src.mark) break
                 from = found.nextFromMessageId
+                pages++
+                if (!incremental && pages % 5 == 0) checkpoint(src.id, fi, from, newMark)
                 if (from == 0L) break
             }
             if (!ok) break
+            if (!incremental) checkpoint(src.id, fi + 1, 0L, newMark)
         }
         if (ok) {
+            val now = System.currentTimeMillis()
             Library.sources.value = Library.sources.value.map {
-                if (it.id == src.id) it.copy(fullySynced = true, mark = newMark) else it
+                if (it.id == src.id) it.copy(fullySynced = true, mark = newMark, lastSync = now, resumeFilter = 0, resumeFrom = 0L, resumeMark = 0L) else it
             }
+        }
+        withContext(Dispatchers.IO) { Library.saveTracks(); Library.saveSources() }
+    }
+
+    /** Remember how far an unfinished first scan got, so an interrupted app resumes instead of restarting. */
+    private suspend fun checkpoint(id: Long, filter: Int, from: Long, mark: Long) {
+        Library.sources.value = Library.sources.value.map {
+            if (it.id == id) it.copy(resumeFilter = filter, resumeFrom = from, resumeMark = mark) else it
         }
         withContext(Dispatchers.IO) { Library.saveTracks(); Library.saveSources() }
     }

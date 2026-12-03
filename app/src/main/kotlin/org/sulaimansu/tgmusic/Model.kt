@@ -16,6 +16,12 @@ data class SourceRef(
     val fullySynced: Boolean = false,
     /** Highest message id seen by the last completed scan, used to stop incremental syncs early. */
     val mark: Long = 0L,
+    /** Epoch millis of the last finished sync of this source. */
+    val lastSync: Long = 0L,
+    /** Where an unfinished first scan stopped: filter index, next message id, and highest id seen so far. */
+    val resumeFilter: Int = 0,
+    val resumeFrom: Long = 0L,
+    val resumeMark: Long = 0L,
 )
 
 data class Track(

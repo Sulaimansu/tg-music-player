@@ -87,6 +87,7 @@ object Library {
                         // older indexes lack covers, document audio and the scan mark: rescan once
                         o.optBoolean("synced", false) && old >= SCHEMA,
                         o.optLong("mark", 0L),
+                        o.optLong("ls", 0L), o.optInt("rf", 0), o.optLong("rfr", 0L), o.optLong("rm", 0L),
                     )
                 }
             }
@@ -123,7 +124,8 @@ object Library {
         val a = JSONArray()
         for (s in sources.value) a.put(
             JSONObject().put("id", s.id).put("title", s.title).put("kind", s.kind)
-                .put("photo", s.photoFileId).put("synced", s.fullySynced).put("mark", s.mark),
+                .put("photo", s.photoFileId).put("synced", s.fullySynced).put("mark", s.mark)
+                .put("ls", s.lastSync).put("rf", s.resumeFilter).put("rfr", s.resumeFrom).put("rm", s.resumeMark),
         )
         File(dir, "sources.json").writeText(a.toString())
     }
