@@ -182,7 +182,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val dur = p.duration.coerceAtLeast(0L)
             if (!plCounted && k.isNotEmpty() && plMs >= (if (dur in 1..59_999) dur / 2 else 30_000L)) {
                 plCounted = true
-                Library.tracks.value.firstOrNull { it.key == k }?.let { Library.addPlay(Dedupe.nameKeyOf(it)) }
+                Library.tracks.value.firstOrNull { it.key == k }?.let { Library.addPlay(Dedupe.nameKeyOf(it), it.key) }
             }
         }
         val item = p.currentMediaItem

@@ -379,8 +379,8 @@ fun LibraryScreen(vm: AppViewModel, openSources: () -> Unit, openStory: () -> Un
                 val since = (System.currentTimeMillis() / 1000L).toInt() - 24 * 3600
                 visible.filter { it.date >= since }.sortedByDescending { it.date }
             }
-            "top" -> visible.filter { (playsNow[Dedupe.nameKeyOf(it)] ?: 0) > 0 }
-                .sortedByDescending { playsNow[Dedupe.nameKeyOf(it)] ?: 0 }.take(100)
+            "top" -> visible.filter { Library.playsOf(it, playsNow) > 0 }
+                .sortedByDescending { Library.playsOf(it, playsNow) }.take(100)
             else -> visible
         }
         if (tokens.isEmpty()) pool else {

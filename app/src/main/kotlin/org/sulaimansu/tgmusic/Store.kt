@@ -95,11 +95,35 @@ object Library {
     /** Keys of tracks the user chose to hide. */
     val hidden = MutableStateFlow<Set<String>>(emptySet())
 
+    /** Writes through a temp file and keeps the previous good copy as .bak, so a kill in the middle of a save cannot leave a half-written file. */
+    @Synchronized
+    fun writeAtomic(name: String, text: String) {
+        val f = File(dir, name)
+        val tmp = File(dir, "$name.tmp")
+        tmp.writeText(text)
+        if (f.exists()) { val b = File(dir, "$name.bak"); b.delete(); f.renameTo(b) }
+        if (!tmp.renameTo(f)) f.writeText(text)
+    }
+
+    /** Reads a JSON file; if it is broken, keeps a copy as .broken and falls back to the .bak. Returns null when nothing usable exists. */
+    private fun <T> readJson(name: String, parse: (String) -> T): T? {
+        for (n in listOf(name, "$name.bak")) {
+            val f = File(dir, n)
+            if (!f.exists()) continue
+            try { return parse(f.readText()) } catch (_: Exception) {
+                runCatching { f.copyTo(File(dir, "$n.broken"), overwrite = true) }
+            }
+        }
+        return null
+    }
+
+    fun flush() { if (dirty) saveTracks(); }
+
     @Synchronized
     fun saveHidden() {
         val a = JSONArray()
         for (k in hidden.value) a.put(k)
-        File(dir, "hidden.json").writeText(a.toString())
+        writeAtomic("hidden.json", a.toString())
     }
 
     /** Keys of songs liked with a Telegram heart reaction. */
@@ -111,13 +135,19 @@ object Library {
     fun saveSet(name: String, s: Set<String>) {
         val a = JSONArray()
         for (k in s) a.put(k)
-        File(dir, name).writeText(a.toString())
+        writeAtomic(name, a.toString())
     }
     fun setLiked(key: String, yes: Boolean) { liked.update { if (yes) it + key else it - key }; val s = liked.value; Thread { saveSet("liked.json", s) }.start() }
     /** Play counts per song name key (the same song in several chats counts together). */
     val plays = MutableStateFlow<Map<String, Int>>(emptyMap())
-    fun addPlay(nameKey: String) {
-        plays.update { it + (nameKey to ((it[nameKey] ?: 0) + 1)) }
+    /** Plays of a song: counted under its name key (same song in several chats) and under its own track key (survives tag edits). */
+    fun playsOf(t: Track, m: Map<String, Int>): Int = maxOf(m[Dedupe.nameKeyOf(t)] ?: 0, m["k:" + t.key] ?: 0)
+    fun addPlay(nameKey: String, trackKey: String = "") {
+        plays.update {
+            var r = it + (nameKey to ((it[nameKey] ?: 0) + 1))
+            if (trackKey.isNotEmpty()) r = r + ("k:$trackKey" to ((it["k:$trackKey"] ?: 0) + 1))
+            r
+        }
         val m = plays.value
         Thread { savePlays(m) }.start()
     }
@@ -125,7 +155,7 @@ object Library {
     private fun savePlays(m: Map<String, Int>) {
         val o = JSONObject()
         for ((k, v) in m) o.put(k, v)
-        File(dir, "plays.json").writeText(o.toString())
+        writeAtomic("plays.json", o.toString())
     }
     fun markSaved(key: String) { saved.update { it + key }; val s = saved.value; Thread { saveSet("saved.json", s) }.start() }
 
@@ -136,59 +166,37 @@ object Library {
         dir = ctx.filesDir
         val sp = ctx.getSharedPreferences("library", Context.MODE_PRIVATE)
         val old = sp.getInt("schema", 0)
-        try {
-            val sf = File(dir, "sources.json")
-            if (sf.exists()) {
-                val a = JSONArray(sf.readText())
-                sources.value = (0 until a.length()).map { i ->
-                    val o = a.getJSONObject(i)
-                    SourceRef(
-                        o.getLong("id"), o.getString("title"), o.getString("kind"),
-                        o.optInt("photo", 0),
-                        // older indexes lack covers, document audio and the scan mark: rescan once
-                        o.optBoolean("synced", false) && old >= SCHEMA,
-                        o.optLong("mark", 0L),
-                        o.optLong("ls", 0L), o.optInt("rf", 0), o.optLong("rfr", 0L), o.optLong("rm", 0L),
-                    )
-                }
+        // each file loads on its own, so one broken file can never wipe the others
+        readJson("sources.json") { txt ->
+            val a = JSONArray(txt)
+            (0 until a.length()).map { i ->
+                val o = a.getJSONObject(i)
+                SourceRef(
+                    o.getLong("id"), o.getString("title"), o.getString("kind"),
+                    o.optInt("photo", 0),
+                    // older indexes lack covers, document audio and the scan mark: rescan once
+                    o.optBoolean("synced", false) && old >= SCHEMA,
+                    o.optLong("mark", 0L),
+                    o.optLong("ls", 0L), o.optInt("rf", 0), o.optLong("rfr", 0L), o.optLong("rm", 0L),
+                )
             }
-            val tf = File(dir, "tracks.json")
-            if (tf.exists()) {
-                val a = JSONArray(tf.readText())
-                tracks.value = (0 until a.length()).map { i ->
-                    val o = a.getJSONObject(i)
-                    Track(
-                        o.getLong("c"), o.getLong("m"), o.getString("t"), o.getString("a"),
-                        o.getInt("d"), o.getString("mi"), o.getInt("dt"), o.getString("ct"),
-                        o.optInt("f", 0), o.optLong("sz", 0L), o.optInt("cv", 0),
-                        o.optString("al", ""), o.optString("gn", ""), o.optInt("yr", 0),
-                    )
-                }
+        }?.let { sources.value = it }
+        readJson("tracks.json") { txt ->
+            val a = JSONArray(txt)
+            (0 until a.length()).map { i ->
+                val o = a.getJSONObject(i)
+                Track(
+                    o.getLong("c"), o.getLong("m"), o.getString("t"), o.getString("a"),
+                    o.getInt("d"), o.getString("mi"), o.getInt("dt"), o.getString("ct"),
+                    o.optInt("f", 0), o.optLong("sz", 0L), o.optInt("cv", 0),
+                    o.optString("al", ""), o.optString("gn", ""), o.optInt("yr", 0),
+                )
             }
-            for ((fn, flow) in listOf("liked.json" to liked, "saved.json" to saved)) {
-                val f = File(dir, fn)
-                if (f.exists()) {
-                    val a = JSONArray(f.readText())
-                    flow.value = (0 until a.length()).map { a.getString(it) }.toSet()
-                }
-            }
-            val pf = File(dir, "plays.json")
-            if (pf.exists()) {
-                val o = JSONObject(pf.readText())
-                plays.value = o.keys().asSequence().associateWith { o.getInt(it) }
-            }
-            val hf = File(dir, "hidden.json")
-            if (hf.exists()) {
-                val a = JSONArray(hf.readText())
-                hidden.value = (0 until a.length()).map { a.getString(it) }.toSet()
-            }
-            val df = File(dir, "downloaded.json")
-            if (df.exists()) {
-                val a = JSONArray(df.readText())
-                downloaded.value = (0 until a.length()).map { a.getString(it) }.toSet()
-            }
-        } catch (_: Exception) {
+        }?.let { tracks.value = it }
+        for ((fn, flow) in listOf("liked.json" to liked, "saved.json" to saved, "hidden.json" to hidden, "downloaded.json" to downloaded)) {
+            readJson(fn) { txt -> val a = JSONArray(txt); (0 until a.length()).map { a.getString(it) }.toSet() }?.let { flow.value = it }
         }
+        readJson("plays.json") { txt -> val o = JSONObject(txt); o.keys().asSequence().associateWith { o.getInt(it) } }?.let { plays.value = it }
         sp.edit().putInt("schema", SCHEMA).apply()
     }
 
@@ -200,7 +208,7 @@ object Library {
                 .put("photo", s.photoFileId).put("synced", s.fullySynced).put("mark", s.mark)
                 .put("ls", s.lastSync).put("rf", s.resumeFilter).put("rfr", s.resumeFrom).put("rm", s.resumeMark),
         )
-        File(dir, "sources.json").writeText(a.toString())
+        writeAtomic("sources.json", a.toString())
     }
 
     @Synchronized
@@ -213,14 +221,14 @@ object Library {
                 .put("f", t.fileId).put("sz", t.size).put("cv", t.coverFileId)
                 .put("al", t.album).put("gn", t.genre).put("yr", t.year),
         )
-        File(dir, "tracks.json").writeText(a.toString())
+        writeAtomic("tracks.json", a.toString())
     }
 
     @Synchronized
     fun saveDownloaded() {
         val a = JSONArray()
         for (k in downloaded.value) a.put(k)
-        File(dir, "downloaded.json").writeText(a.toString())
+        writeAtomic("downloaded.json", a.toString())
     }
 
     fun markDownloaded(key: String, yes: Boolean) {

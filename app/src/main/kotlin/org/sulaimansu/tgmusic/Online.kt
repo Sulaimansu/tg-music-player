@@ -47,7 +47,7 @@ object Online {
     fun saveGenres() {
         val o = JSONObject()
         for ((k, v) in genres) o.put(k, v)
-        File(dir, "genres.json").writeText(o.toString())
+        val tmp = File(dir, "genres.json.tmp"); tmp.writeText(o.toString()); if (!tmp.renameTo(File(dir, "genres.json"))) File(dir, "genres.json").writeText(o.toString())
     }
 
     @Synchronized fun clearGenreCache() { genres.clear(); File(dir, "genres.json").delete() }

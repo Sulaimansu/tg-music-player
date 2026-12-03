@@ -45,6 +45,12 @@ class MainActivity : ComponentActivity() {
     private val notifPermission =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
+    override fun onStop() {
+        super.onStop()
+        // save pending changes (genres, tags) as soon as the app leaves the screen
+        Thread { runCatching { Library.flush(); Online.saveGenres() } }.start()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
