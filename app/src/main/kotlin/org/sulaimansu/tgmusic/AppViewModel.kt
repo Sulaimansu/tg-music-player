@@ -48,10 +48,12 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.sample
 import kotlinx.coroutines.guava.await
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+@OptIn(kotlinx.coroutines.FlowPreview::class)
 class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val c get() = Tdl.client
 
@@ -69,7 +71,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val off = a[5] as Boolean
         val list = all.filter { (it.durationSec >= minD || it.durationSec == 0) && (!off || it.key in down) }
         sortTracks(Dedupe.apply(list, down, hid, a[3] as Boolean), a[6] as String)
-    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, emptyList<Track>())
+    }.sample(400).flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, emptyList<Track>())
     val sources = Library.sources
 
     val chats = MutableStateFlow<List<ChatItem>>(emptyList())
@@ -348,7 +350,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     first = false
                 }
                 val parsed = found.messages.mapNotNull { toTrack(it, src) }
-                mergeTracks(parsed)
+                withContext(Dispatchers.Default) { mergeTracks(parsed) }
                 syncing.value = "${src.title}: ${Library.tracks.value.count { it.chatId == src.id }}"
                 if (incremental && found.messages.minOf { it.id } <= src.mark) break
                 from = found.nextFromMessageId
@@ -423,17 +425,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Re-check which indexed tracks are really stored on the device. */
     fun verifyDownloads() {
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.Default) {
             val found = HashSet<String>()
+            val checkable = HashSet<String>()
             for (t in Library.tracks.value) {
                 if (t.fileId == 0) continue
+                checkable.add(t.key)
                 val f = (c.getFile(fileId = t.fileId) as? TdlResult.Success)?.result ?: continue
                 if (f.local.isDownloadingCompleted && f.local.path.isNotEmpty()) found.add(t.key)
             }
             // keep entries for tracks whose fileId could not be checked
-            val unchecked = Library.downloaded.value.filter { k -> Library.tracks.value.none { it.key == k && it.fileId != 0 } }
+            val unchecked = Library.downloaded.value.filter { it !in checkable }
             Library.downloaded.value = found + unchecked
-            withContext(Dispatchers.IO) { Library.saveDownloaded() }
+            Library.saveDownloaded()
         }
     }
 
