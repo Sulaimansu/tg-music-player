@@ -107,6 +107,12 @@ private fun AuthField(
             )
         }
         Text("TG Music", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.primary)
+        Text(
+            "Unofficial app that uses the Telegram API. Not made or endorsed by Telegram.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 4.dp),
+        )
         OutlinedTextField(
             value = text,
             onValueChange = { text = it },

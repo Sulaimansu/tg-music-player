@@ -1,5 +1,7 @@
 # TG Music
 
+> **Unofficial app.** TG Music is an independent, unofficial client that uses the Telegram API. It is not made or endorsed by Telegram. It is shared with friends and not promoted publicly.
+
 A small open-source Android app that plays the music from your Telegram channels and groups.
 Kotlin, Jetpack Compose, TDLib (via tdl-coroutines) and Media3.
 
