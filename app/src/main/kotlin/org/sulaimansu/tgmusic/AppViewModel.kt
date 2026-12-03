@@ -635,7 +635,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     break
                 }
             }
-            if (++n % 10 == 0) Online.saveGenres()
+            Online.saveGenres()
         }
         Online.saveGenres()
     }

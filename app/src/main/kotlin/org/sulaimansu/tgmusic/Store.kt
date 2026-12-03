@@ -64,29 +64,29 @@ object Settings {
         storyHidden.value = (sp.getString("storyhide", "") ?: "").split(",").filter { it.isNotEmpty() }.toSet()
     }
 
-    fun setThemeMode(v: String) { themeMode.value = v; sp.edit().putString("theme", v).apply() }
-    fun setDynamic(v: Boolean) { dynamicColor.value = v; sp.edit().putBoolean("dynamic", v).apply() }
-    fun setAmoled(v: Boolean) { amoled.value = v; sp.edit().putBoolean("amoled", v).apply() }
-    fun setHideDuplicates(v: Boolean) { hideDuplicates.value = v; sp.edit().putBoolean("hidedup", v).apply() }
-    fun setArtistSort(v: String) { artistSort.value = v; sp.edit().putString("artsort", v).apply() }
-    fun setRowSource(v: Boolean) { rowSource.value = v; sp.edit().putBoolean("rowsrc", v).apply() }
-    fun setStoryPulse(v: Boolean) { storyPulse.value = v; sp.edit().putBoolean("stpulse", v).apply() }
-    fun setStoryVideo(v: Boolean) { storyVideo.value = v; sp.edit().putBoolean("stvideo", v).apply() }
-    fun setStoryParticles(v: String) { storyParticles.value = v; sp.edit().putString("stpart", v).apply() }
-    fun setShowStory(v: Boolean) { showStory.value = v; sp.edit().putBoolean("showstory", v).apply() }
-    fun setStoryPart(k: String, show: Boolean) { val n = if (show) storyHidden.value - k else storyHidden.value + k; storyHidden.value = n; sp.edit().putString("storyhide", n.joinToString(",")).apply() }
-    fun setLyricsOffset(v: Int) { lyricsOffsetMs.value = v.coerceIn(-1000, 1000); sp.edit().putInt("lyroff", v.coerceIn(-1000, 1000)).apply() }
-    fun setOnlineLookups(v: Boolean) { onlineLookups.value = v; sp.edit().putBoolean("online", v).apply() }
-    fun setLanguage(v: String) { language.value = v; Lang.code = v; sp.edit().putString("lang", v).apply() }
-    fun setFont(v: String) { font.value = v; sp.edit().putString("font", v).apply() }
-    fun setFontScale(v: String) { fontScale.value = v; sp.edit().putString("fscale", v).apply() }
-    fun setSaveToDevice(v: Boolean) { saveToDevice.value = v; sp.edit().putBoolean("savedev", v).apply() }
-    fun setSort(v: String) { sortOrder.value = v; sp.edit().putString("sort", v).apply() }
-    fun setAutoSync(v: Boolean) { autoSync.value = v; sp.edit().putBoolean("autosync", v).apply() }
-    fun setMinDuration(v: Int) { minDuration.value = v; sp.edit().putInt("mindur", v).apply() }
-    fun setOffline(v: Boolean) { offlineMode.value = v; sp.edit().putBoolean("offline", v).apply() }
-    fun setWifiOnly(v: Boolean) { wifiOnly.value = v; sp.edit().putBoolean("wifionly", v).apply() }
-    fun setCheckUpdates(v: Boolean) { checkUpdates.value = v; sp.edit().putBoolean("checkupd", v).apply() }
+    fun setThemeMode(v: String) { themeMode.value = v; sp.edit().putString("theme", v).commit() }
+    fun setDynamic(v: Boolean) { dynamicColor.value = v; sp.edit().putBoolean("dynamic", v).commit() }
+    fun setAmoled(v: Boolean) { amoled.value = v; sp.edit().putBoolean("amoled", v).commit() }
+    fun setHideDuplicates(v: Boolean) { hideDuplicates.value = v; sp.edit().putBoolean("hidedup", v).commit() }
+    fun setArtistSort(v: String) { artistSort.value = v; sp.edit().putString("artsort", v).commit() }
+    fun setRowSource(v: Boolean) { rowSource.value = v; sp.edit().putBoolean("rowsrc", v).commit() }
+    fun setStoryPulse(v: Boolean) { storyPulse.value = v; sp.edit().putBoolean("stpulse", v).commit() }
+    fun setStoryVideo(v: Boolean) { storyVideo.value = v; sp.edit().putBoolean("stvideo", v).commit() }
+    fun setStoryParticles(v: String) { storyParticles.value = v; sp.edit().putString("stpart", v).commit() }
+    fun setShowStory(v: Boolean) { showStory.value = v; sp.edit().putBoolean("showstory", v).commit() }
+    fun setStoryPart(k: String, show: Boolean) { val n = if (show) storyHidden.value - k else storyHidden.value + k; storyHidden.value = n; sp.edit().putString("storyhide", n.joinToString(",")).commit() }
+    fun setLyricsOffset(v: Int) { lyricsOffsetMs.value = v.coerceIn(-1000, 1000); sp.edit().putInt("lyroff", v.coerceIn(-1000, 1000)).commit() }
+    fun setOnlineLookups(v: Boolean) { onlineLookups.value = v; sp.edit().putBoolean("online", v).commit() }
+    fun setLanguage(v: String) { language.value = v; Lang.code = v; sp.edit().putString("lang", v).commit() }
+    fun setFont(v: String) { font.value = v; sp.edit().putString("font", v).commit() }
+    fun setFontScale(v: String) { fontScale.value = v; sp.edit().putString("fscale", v).commit() }
+    fun setSaveToDevice(v: Boolean) { saveToDevice.value = v; sp.edit().putBoolean("savedev", v).commit() }
+    fun setSort(v: String) { sortOrder.value = v; sp.edit().putString("sort", v).commit() }
+    fun setAutoSync(v: Boolean) { autoSync.value = v; sp.edit().putBoolean("autosync", v).commit() }
+    fun setMinDuration(v: Int) { minDuration.value = v; sp.edit().putInt("mindur", v).commit() }
+    fun setOffline(v: Boolean) { offlineMode.value = v; sp.edit().putBoolean("offline", v).commit() }
+    fun setWifiOnly(v: Boolean) { wifiOnly.value = v; sp.edit().putBoolean("wifionly", v).commit() }
+    fun setCheckUpdates(v: Boolean) { checkUpdates.value = v; sp.edit().putBoolean("checkupd", v).commit() }
 }
 
 /** Offline index of tracks from the chosen sources, stored as JSON files. */
@@ -97,7 +97,24 @@ object Library {
     val sources = MutableStateFlow<List<SourceRef>>(emptyList())
     /** Keys of tracks whose audio file is fully stored on the device. */
     val downloaded = MutableStateFlow<Set<String>>(emptySet())
-    @Volatile var dirty = false
+    private var dirtyFlag = false
+    private val saver = java.util.concurrent.Executors.newSingleThreadScheduledExecutor()
+    @Volatile private var pendingSave: java.util.concurrent.ScheduledFuture<*>? = null
+    /** Set when tracks changed (genres, tags). A save follows within a fraction of a second, not on a long timer. */
+    var dirty: Boolean
+        get() = dirtyFlag
+        set(v) {
+            dirtyFlag = v
+            if (v) {
+                pendingSave?.cancel(false)
+                pendingSave = saver.schedule({ if (dirtyFlag) runCatching { saveTracks() } }, 400, java.util.concurrent.TimeUnit.MILLISECONDS)
+            }
+        }
+    /** Version of the JSON files' layout. Raise it and add a step in migrate() when a file format changes. */
+    private const val DATA_VERSION = 1
+    private fun migrate(from: Int) {
+        // v0 -> v1: no layout change; this only starts recording the version.
+    }
     /** Keys of tracks the user chose to hide. */
     val hidden = MutableStateFlow<Set<String>>(emptySet())
 
@@ -113,7 +130,7 @@ object Library {
 
     /** Reads a JSON file; if it is broken, keeps a copy as .broken and falls back to the .bak. Returns null when nothing usable exists. */
     private fun <T> readJson(name: String, parse: (String) -> T): T? {
-        for (n in listOf(name, "$name.bak")) {
+        for (n in listOf(name, "$name.tmp", "$name.bak")) {
             val f = File(dir, n)
             if (!f.exists()) continue
             try { return parse(f.readText()) } catch (_: Exception) {
@@ -228,6 +245,7 @@ object Library {
         dir = ctx.filesDir
         val sp = ctx.getSharedPreferences("library", Context.MODE_PRIVATE)
         val old = sp.getInt("schema", 0)
+        migrate(sp.getInt("datav", 0))
         // each file loads on its own, so one broken file can never wipe the others
         readJson("sources.json") { txt ->
             val a = JSONArray(txt)
@@ -269,7 +287,7 @@ object Library {
         }?.let { playlists.value = it }
         readJson("artist_alias.json") { txt -> val o = JSONObject(txt); o.keys().asSequence().associateWith { o.getString(it) } }?.let { artistAliases.value = it }
         readJson("plays.json") { txt -> val o = JSONObject(txt); o.keys().asSequence().associateWith { o.getInt(it) } }?.let { plays.value = it }
-        sp.edit().putInt("schema", SCHEMA).apply()
+        sp.edit().putInt("schema", SCHEMA).putInt("datav", DATA_VERSION).commit()
     }
 
     @Synchronized
