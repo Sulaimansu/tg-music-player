@@ -128,8 +128,8 @@ fun StoryScreen(vm: AppViewModel, np: NowPlaying, onClose: () -> Unit) {
             val dt = if (last == 0L) 0.016f else ((now - last) / 1e9f).coerceAtMost(0.05f)
             last = now
             val b = Spectrum.bands
-            val raw = if (pulseOn && np.isPlaying && Spectrum.live) ((b[0] + b[1] + b[2] + b[3] + b[4]) / 5f).let { it * it } else 0f
-            val k = if (raw > energy) 1f - Math.exp((-dt * 25f).toDouble()).toFloat() else 1f - Math.exp((-dt * 6f).toDouble()).toFloat()
+            val raw = if (pulseOn && np.isPlaying && Spectrum.live) minOf(1f, ((b[0] + b[1] + b[2] + b[3] + b[4]) / 5f).let { it * it } * 0.5f + Spectrum.pulse()) else 0f
+            val k = if (raw > energy) 1f - Math.exp((-dt * 45f).toDouble()).toFloat() else 1f - Math.exp((-dt * 9f).toDouble()).toFloat()
             energy += (raw - energy) * k
         }
     }
@@ -275,6 +275,7 @@ private fun Visualizer(np: NowPlaying, pos: Long, modifier: Modifier) {
             val dt = if (last == 0L) 0.016f else ((now - last) / 1e9f).coerceAtMost(0.05f)
             last = now
             val live = np.isPlaying && Spectrum.live
+            val pulse = Spectrum.pulse()
             val b = Spectrum.bands
             val ph = now / 1e9f
             for (i in 0 until n) {
@@ -282,13 +283,16 @@ private fun Visualizer(np: NowPlaying, pos: Long, modifier: Modifier) {
                     val x = i * (Spectrum.BANDS - 1f) / (n - 1)
                     val lo = x.toInt(); val hi = (lo + 1).coerceAtMost(Spectrum.BANDS - 1)
                     val v = b[lo] + (b[hi] - b[lo]) * (x - lo)
-                    v * v * 0.35f + v * 0.65f
+                    // quiet parts stay low, peaks stand out; the low bars get an extra kick on every beat
+                    val sh = v * v * 0.8f + v * 0.2f
+                    val kick = pulse * (if (i < n / 3) (1f - i / (n / 3f)) * 0.55f else 0.12f)
+                    (sh * (0.75f + 0.25f * pulse) + kick).coerceAtMost(1f)
                 } else if (np.isPlaying) {
                     0.2f + 0.15f * (1f + sin(ph * 3f + i * 0.5f))
                 } else 0f
                 val cur = vals[i]
                 // fast attack, slow release
-                val k = if (target > cur) 1f - Math.exp((-dt * 30f).toDouble()).toFloat() else 1f - Math.exp((-dt * 7f).toDouble()).toFloat()
+                val k = if (target > cur) 1f - Math.exp((-dt * 55f).toDouble()).toFloat() else 1f - Math.exp((-dt * 9f).toDouble()).toFloat()
                 vals[i] = cur + (target - cur) * k
             }
             tick = now
@@ -353,9 +357,23 @@ private fun Particles(style: String, modifier: Modifier) {
         List(if (style == "snow") 60 else 42) { Pt(r.nextFloat(), r.nextFloat(), 0.4f + r.nextFloat(), 0.4f + r.nextFloat(), r.nextFloat() * 6.28f, 0.5f + r.nextFloat()) }
     }
     var t by remember { mutableStateOf(0f) }
-    LaunchedEffect(style) { while (true) { t = androidx.compose.runtime.withFrameNanos { it } / 1e9f } }
+    var boost by remember { mutableStateOf(0f) }
+    LaunchedEffect(style) {
+        var last = 0L
+        var e = 0f
+        while (true) {
+            val now = androidx.compose.runtime.withFrameNanos { it }
+            val dt = if (last == 0L) 0.016f else ((now - last) / 1e9f).coerceAtMost(0.05f)
+            last = now
+            // they follow the music: faster and a little bigger with energy, and a quick jump on each beat
+            val target = if (Spectrum.live) minOf(1f, Spectrum.energy * 1.6f + Spectrum.pulse() * 0.8f) else 0f
+            e += (target - e) * (1f - Math.exp((-dt * (if (target > e) 20f else 4f)).toDouble()).toFloat())
+            boost = e
+            t += dt * (0.7f + 2.6f * e)
+        }
+    }
     Canvas(modifier) {
-        val w = size.width; val h = size.height; val d = density
+        val w = size.width; val h = size.height; val d = density * 0.7f * (1f + 0.55f * boost)
         for (p in pts) {
             when (style) {
                 "embers" -> {

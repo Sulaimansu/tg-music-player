@@ -17,6 +17,11 @@ object Spectrum {
     const val BANDS = 32
     @Volatile var bands = FloatArray(BANDS)
     @Volatile var updatedAt = 0L
+    /** Last detected beat (kick/bass onset): time and strength 0..1. Use pulse() for a decaying value. */
+    @Volatile var beatAt = 0L
+    @Volatile var beatStrength = 0f
+    @Volatile var energy = 0f
+    fun pulse(): Float { val dt = System.currentTimeMillis() - beatAt; return if (dt > 600) 0f else beatStrength * Math.exp(-dt / 140.0).toFloat() }
     val live get() = System.currentTimeMillis() - updatedAt < 400
 }
 
@@ -32,6 +37,8 @@ class SpectrumProcessor : BaseAudioProcessor() {
     private var channels = 2
     private var edges = IntArray(Spectrum.BANDS + 1)
     private val smooth = FloatArray(Spectrum.BANDS)
+    private var bassAvg = 0f
+    private var lastBeat = 0L
 
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
         if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT) return AudioProcessor.AudioFormat.NOT_SET
@@ -67,7 +74,7 @@ class SpectrumProcessor : BaseAudioProcessor() {
     }
 
     override fun onFlush() { fill = 0 }
-    override fun onReset() { fill = 0; java.util.Arrays.fill(smooth, 0f) }
+    override fun onReset() { fill = 0; bassAvg = 0f; java.util.Arrays.fill(smooth, 0f) }
 
     private fun analyze() {
         for (i in 0 until n) { re[i] = ring[i] * win[i]; im[i] = 0f }
@@ -83,6 +90,20 @@ class SpectrumProcessor : BaseAudioProcessor() {
             val db = 20f * log10(peak + 1e-6f) + b * 0.45f
             out[b] = ((db + 60f) / 54f).coerceIn(0f, 1f)
         }
+        // onset detection on the bass: a beat is a clear jump above the recent average
+        var bass = 0f
+        for (b in 0 until 6) bass += out[b]
+        bass /= 6f
+        var all = 0f
+        for (b in 0 until Spectrum.BANDS) all += out[b]
+        Spectrum.energy = all / Spectrum.BANDS
+        val now = System.currentTimeMillis()
+        if (bass > bassAvg * 1.25f + 0.08f && now - lastBeat > 140) {
+            lastBeat = now
+            Spectrum.beatStrength = ((bass - bassAvg) * 3f).coerceIn(0.35f, 1f)
+            Spectrum.beatAt = now
+        }
+        bassAvg += (bass - bassAvg) * 0.04f
         Spectrum.bands = out
         Spectrum.updatedAt = System.currentTimeMillis()
     }
