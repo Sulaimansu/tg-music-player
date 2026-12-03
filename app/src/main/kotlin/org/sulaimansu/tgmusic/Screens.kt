@@ -240,9 +240,14 @@ fun LibraryScreen(vm: AppViewModel, openSources: () -> Unit) {
     var sortMenu by remember { mutableStateOf(false) }
     BackHandler(enabled = drill != null) { drill = null }
 
-    val filtered = remember(all, query, minDur, offline, downloaded) {
+    val hiddenSet by Library.hidden.collectAsState()
+    val hideDup by Settings.hideDuplicates.collectAsState()
+    val filtered = remember(all, query, minDur, offline, downloaded, hiddenSet, hideDup) {
         val q = query.trim().lowercase()
-        all.filter { it.durationSec >= minDur || it.durationSec == 0 }
+        val base = all.filter { it.durationSec >= minDur || it.durationSec == 0 }
+            .filter { !offline || it.key in downloaded }
+        // copies in other sources are merged before searching so the text filter never splits a group
+        Dedupe.apply(base, downloaded, hiddenSet, hideDup).filter { it.durationSec >= minDur || it.durationSec == 0 }
             .filter { !offline || it.key in downloaded }
             .filter {
                 q.isEmpty() || it.title.lowercase().contains(q) || it.artist.lowercase().contains(q) ||
@@ -434,7 +439,11 @@ private fun TrackList(vm: AppViewModel, list: List<Track>) {
                         fontWeight = FontWeight.Medium,
                     )
                     Text(
-                        listOf(t.artist, t.album, t.chatTitle).filter { it.isNotBlank() }.distinct().joinToString("  \u2022  "),
+                        run {
+                            val src = Dedupe.sourcesOf(t)
+                            val where = if (src.size > 1) "${t.chatTitle} +${src.size - 1}" else t.chatTitle
+                            listOf(t.artist, t.album, where).filter { it.isNotBlank() }.distinct().joinToString("  \u2022  ")
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -450,6 +459,7 @@ private fun TrackList(vm: AppViewModel, list: List<Track>) {
                         DropdownMenuItem(text = { Text("Add to queue") }, onClick = { vm.addToQueue(t); menu = false })
                         if (isDown) DropdownMenuItem(text = { Text("Remove download") }, onClick = { vm.removeDownloads(listOf(t)); menu = false })
                         else DropdownMenuItem(text = { Text("Download") }, onClick = { vm.download(listOf(t)); menu = false })
+                        DropdownMenuItem(text = { Text("Hide song") }, onClick = { Library.hide(Dedupe.keysOf(t)); menu = false })
                     }
                 }
             }
@@ -546,6 +556,9 @@ fun SettingsScreen(vm: AppViewModel) {
     val offline by Settings.offlineMode.collectAsState()
     val wifiOnly by Settings.wifiOnly.collectAsState()
     val checkUpd by Settings.checkUpdates.collectAsState()
+    val hideDup by Settings.hideDuplicates.collectAsState()
+    val hiddenKeys by Library.hidden.collectAsState()
+    var showHidden by remember { mutableStateOf(false) }
     val tracks by vm.tracks.collectAsState()
     val sources by vm.sources.collectAsState()
     val downloaded by Library.downloaded.collectAsState()
@@ -580,6 +593,33 @@ fun SettingsScreen(vm: AppViewModel) {
             listOf("0" to "Off", "30" to "30 s", "60" to "1 min", "120" to "2 min"),
             minDur.toString(),
         ) { Settings.setMinDuration(it.toInt()) }
+        SwitchRow("Hide duplicates", "Show a song once when the same song is in several sources", hideDup, true) { Settings.setHideDuplicates(it) }
+        Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = { showHidden = true }) { Text("Hidden songs (${hiddenKeys.size})") }
+        }
+        if (showHidden) {
+            val items = tracks.filter { it.key in hiddenKeys }
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = { showHidden = false },
+                confirmButton = { TextButton(onClick = { showHidden = false }) { Text("Close") } },
+                dismissButton = { if (hiddenKeys.isNotEmpty()) TextButton(onClick = { Library.unhide(hiddenKeys.toList()) }) { Text("Show all") } },
+                title = { Text("Hidden songs") },
+                text = {
+                    Column(Modifier.verticalScroll(rememberScrollState())) {
+                        if (items.isEmpty()) Text("No hidden songs")
+                        items.forEach { t ->
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(t.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(listOf(t.artist, t.chatTitle).filter { it.isNotBlank() }.joinToString("  \u2022  "), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                                TextButton(onClick = { Library.unhide(listOf(t.key)) }) { Text("Show") }
+                            }
+                        }
+                    }
+                },
+            )
+        }
         SwitchRow("Sync on start", "Check the chosen sources for new tracks when the app opens", autoSync, true) { Settings.setAutoSync(it) }
         Text(
             "${tracks.size} tracks from ${sources.size} sources",

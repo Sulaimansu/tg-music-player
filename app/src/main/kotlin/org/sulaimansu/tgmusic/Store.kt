@@ -21,6 +21,7 @@ object Settings {
     val offlineMode = MutableStateFlow(false) // only show downloaded tracks
     val wifiOnly = MutableStateFlow(true) // explicit downloads only on unmetered networks
     val checkUpdates = MutableStateFlow(true)
+    val hideDuplicates = MutableStateFlow(true)
 
     fun init(ctx: Context) {
         sp = ctx.getSharedPreferences("settings", Context.MODE_PRIVATE)
@@ -33,11 +34,13 @@ object Settings {
         offlineMode.value = sp.getBoolean("offline", false)
         wifiOnly.value = sp.getBoolean("wifionly", true)
         checkUpdates.value = sp.getBoolean("checkupd", true)
+        hideDuplicates.value = sp.getBoolean("hidedup", true)
     }
 
     fun setThemeMode(v: String) { themeMode.value = v; sp.edit().putString("theme", v).apply() }
     fun setDynamic(v: Boolean) { dynamicColor.value = v; sp.edit().putBoolean("dynamic", v).apply() }
     fun setAmoled(v: Boolean) { amoled.value = v; sp.edit().putBoolean("amoled", v).apply() }
+    fun setHideDuplicates(v: Boolean) { hideDuplicates.value = v; sp.edit().putBoolean("hidedup", v).apply() }
     fun setSort(v: String) { sortOrder.value = v; sp.edit().putString("sort", v).apply() }
     fun setAutoSync(v: Boolean) { autoSync.value = v; sp.edit().putBoolean("autosync", v).apply() }
     fun setMinDuration(v: Int) { minDuration.value = v; sp.edit().putInt("mindur", v).apply() }
@@ -55,6 +58,18 @@ object Library {
     /** Keys of tracks whose audio file is fully stored on the device. */
     val downloaded = MutableStateFlow<Set<String>>(emptySet())
     @Volatile var dirty = false
+    /** Keys of tracks the user chose to hide. */
+    val hidden = MutableStateFlow<Set<String>>(emptySet())
+
+    @Synchronized
+    fun saveHidden() {
+        val a = JSONArray()
+        for (k in hidden.value) a.put(k)
+        File(dir, "hidden.json").writeText(a.toString())
+    }
+
+    fun hide(keys: Collection<String>) { hidden.update { it + keys }; saveHidden() }
+    fun unhide(keys: Collection<String>) { hidden.update { it - keys.toSet() }; saveHidden() }
 
     fun init(ctx: Context) {
         dir = ctx.filesDir
@@ -87,6 +102,11 @@ object Library {
                         o.optString("al", ""), o.optString("gn", ""), o.optInt("yr", 0),
                     )
                 }
+            }
+            val hf = File(dir, "hidden.json")
+            if (hf.exists()) {
+                val a = JSONArray(hf.readText())
+                hidden.value = (0 until a.length()).map { a.getString(it) }.toSet()
             }
             val df = File(dir, "downloaded.json")
             if (df.exists()) {

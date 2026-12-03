@@ -7,14 +7,12 @@ import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultDataSource
-import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import dev.g000sha256.tdl.TdlResult
 import kotlinx.coroutines.runBlocking
-import java.io.File
 import java.io.IOException
 
 /**
@@ -28,7 +26,8 @@ class MusicService : MediaSessionService() {
     override fun onCreate() {
         super.onCreate()
         Tdl.start(applicationContext)
-        val dataSourceFactory = ResolvingDataSource.Factory(DefaultDataSource.Factory(this), TgResolver())
+        val appCtx = applicationContext
+        val dataSourceFactory = androidx.media3.datasource.DataSource.Factory { TgDataSource(appCtx) }
         val player = ExoPlayer.Builder(this)
             .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
             .setAudioAttributes(
@@ -56,29 +55,112 @@ class MusicService : MediaSessionService() {
     }
 }
 
+/**
+ * Streams a Telegram file while TDLib is still downloading it: starts a non-blocking download at the
+ * requested offset and serves bytes from TDLib's partially written file as they arrive.
+ */
 @OptIn(UnstableApi::class)
-class TgResolver : ResolvingDataSource.Resolver {
-    override fun resolveDataSpec(dataSpec: DataSpec): DataSpec {
-        if (dataSpec.uri.scheme != "tg") return dataSpec
+class TgDataSource(private val ctx: android.content.Context) : androidx.media3.datasource.BaseDataSource(true) {
+    private var delegate: androidx.media3.datasource.DataSource? = null
+    private var uri: Uri? = null
+    private var raf: java.io.RandomAccessFile? = null
+    private var fileId = 0
+    private var key = ""
+    private var pos = 0L
+    private var total = 0L
+    private var knownEnd = 0L
+    private var path = ""
+    private var opened = false
+
+    override fun open(dataSpec: DataSpec): Long {
+        uri = dataSpec.uri
+        if (dataSpec.uri.scheme != "tg") {
+            val d = DefaultDataSource.Factory(ctx).createDataSource()
+            delegate = d
+            return d.open(dataSpec)
+        }
+        transferInitializing(dataSpec)
         val seg = dataSpec.uri.pathSegments
         val chatId = seg.getOrNull(0)?.toLongOrNull()
         val messageId = seg.getOrNull(1)?.toLongOrNull()
         if (chatId == null || messageId == null) throw IOException("Bad track uri: ${dataSpec.uri}")
-        val result = runBlocking {
-            val m = Tdl.client.getMessage(chatId = chatId, messageId = messageId)
-            val f = fileOf((m as? TdlResult.Success)?.result?.content) ?: return@runBlocking null
-            Tdl.client.downloadFile(fileId = f.id, priority = 32, offset = 0L, limit = 0L, synchronous = true)
-        } ?: throw IOException("Track message not found")
-        if (result is TdlResult.Failure) throw IOException("Download failed: ${result.code} ${result.message}")
-        val file = (result as TdlResult.Success).result
-        if (!file.local.isDownloadingCompleted || file.local.path.isEmpty()) {
-            throw IOException("File not downloaded")
+        key = "$chatId:$messageId"
+        pos = dataSpec.position
+        runBlocking {
+            val m = (Tdl.client.getMessage(chatId = chatId, messageId = messageId) as? TdlResult.Success)?.result
+            val f = fileOf(m?.content) ?: throw IOException("Track message not found")
+            fileId = f.id
+            val r = Tdl.client.downloadFile(fileId = f.id, priority = 32, offset = pos, limit = 0L, synchronous = false)
+            val file = (r as? TdlResult.Success)?.result ?: throw IOException("Download failed")
+            total = if (file.size > 0) file.size else file.expectedSize
+            path = file.local.path
+            if (file.local.isDownloadingCompleted) knownEnd = total
         }
-        val key = "$chatId:$messageId"
-        if (key !in Library.downloaded.value) {
-            Library.markDownloaded(key, true)
-            Tagger.readAsync(file.local.path, key)
+        // wait for the file to exist and the first bytes to arrive
+        waitFor { avail(pos) > 0 || (total > 0 && pos >= total) }
+        val f = java.io.File(path)
+        if (!f.exists()) throw IOException("File missing")
+        raf = java.io.RandomAccessFile(f, "r")
+        opened = true
+        transferStarted(dataSpec)
+        if (total <= 0) return C.LENGTH_UNSET.toLong()
+        val rest = total - pos
+        return if (dataSpec.length != C.LENGTH_UNSET.toLong()) minOf(dataSpec.length, rest) else rest
+    }
+
+    private fun avail(at: Long): Long {
+        if (knownEnd > at) return knownEnd - at
+        return runBlocking {
+            val r = Tdl.client.getFileDownloadedPrefixSize(fileId = fileId, offset = at)
+            val n = (r as? TdlResult.Success)?.result?.size ?: 0L
+            if (n > 0) knownEnd = maxOf(knownEnd, at + n)
+            n
         }
-        return dataSpec.withUri(Uri.fromFile(File(file.local.path)))
+    }
+
+    private fun waitFor(cond: () -> Boolean) {
+        val limit = System.currentTimeMillis() + 45_000
+        while (!cond()) {
+            if (Thread.currentThread().isInterrupted) throw java.io.InterruptedIOException()
+            if (System.currentTimeMillis() > limit) throw IOException("Download stalled")
+            try { Thread.sleep(120) } catch (_: InterruptedException) { throw java.io.InterruptedIOException() }
+        }
+    }
+
+    override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+        delegate?.let { return it.read(buffer, offset, length) }
+        if (length == 0) return 0
+        if (total > 0 && pos >= total) return C.RESULT_END_OF_INPUT
+        var n = 0L
+        waitFor { n = avail(pos); n > 0 || (total > 0 && pos >= total) }
+        if (n <= 0) return C.RESULT_END_OF_INPUT
+        var want = minOf(n, length.toLong())
+        if (total > 0) want = minOf(want, total - pos)
+        val r = raf ?: throw IOException("Closed")
+        r.seek(pos)
+        val got = r.read(buffer, offset, want.toInt())
+        if (got <= 0) return C.RESULT_END_OF_INPUT
+        pos += got
+        bytesTransferred(got)
+        return got
+    }
+
+    override fun getUri(): Uri? = delegate?.uri ?: uri
+
+    override fun close() {
+        delegate?.let { it.close(); delegate = null; return }
+        try { raf?.close() } catch (_: Exception) {}
+        raf = null
+        if (opened) {
+            opened = false
+            transferEnded()
+            runBlocking {
+                val f = (Tdl.client.getFile(fileId = fileId) as? TdlResult.Success)?.result
+                if (f != null && f.local.isDownloadingCompleted && f.local.path.isNotEmpty() && key !in Library.downloaded.value) {
+                    Library.markDownloaded(key, true)
+                    Tagger.readAsync(f.local.path, key)
+                }
+            }
+        }
     }
 }
