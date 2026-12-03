@@ -44,6 +44,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -854,7 +855,7 @@ fun Modifier.swipeSongs(vm: AppViewModel): Modifier {
     return this
         .graphicsLayer { translationX = dx * 0.5f; alpha = 1f - (kotlin.math.abs(dx) / 800f).coerceAtMost(0.5f) }
         .pointerInput(Unit) {
-            androidx.compose.foundation.gestures.detectHorizontalDragGestures(
+            detectHorizontalDragGestures(
                 onDragEnd = { if (dx < -120f) vm.next() else if (dx > 120f) vm.previous(); dx = 0f },
                 onDragCancel = { dx = 0f },
             ) { _, d -> dx += d }
