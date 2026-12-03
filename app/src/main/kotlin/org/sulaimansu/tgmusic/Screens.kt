@@ -1,11 +1,13 @@
-@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 
 package org.sulaimansu.tgmusic
 
 import android.os.Build
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,11 +27,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.Image
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -52,6 +53,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -59,10 +61,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.Player
+import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -74,7 +78,9 @@ fun MainScaffold(vm: AppViewModel) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var full by remember { mutableStateOf(false) }
     val np by vm.nowPlaying.collectAsState()
+    val bot by vm.botChat.collectAsState()
     BackHandler(enabled = full) { full = false }
+    BackHandler(enabled = bot != null && !full) { vm.closeBot() }
     Box(Modifier.fillMaxSize()) {
         Scaffold(
             bottomBar = {
@@ -94,6 +100,7 @@ fun MainScaffold(vm: AppViewModel) {
                     1 -> SourcesScreen(vm)
                     else -> SettingsScreen(vm)
                 }
+                if (bot != null) BotScreen(vm, bot!!)
             }
         }
         if (full) FullPlayer(vm, np) { full = false }
@@ -113,6 +120,25 @@ fun SourceAvatar(vm: AppViewModel, fileId: Int, label: String, size: Int = 48) {
         Box(m.background(MaterialTheme.colorScheme.primaryContainer), contentAlignment = Alignment.Center) {
             Text(
                 label.trim().take(1).uppercase().ifEmpty { "?" },
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                fontWeight = FontWeight.Bold,
+            )
+        }
+    }
+}
+
+/** Cover art (Telegram album thumbnail) with a letter fallback. */
+@Composable
+fun Cover(vm: AppViewModel, fileId: Int, label: String, size: Int = 48, radius: Int = 12) {
+    val bmp by produceState<ImageBitmap?>(null, fileId) { value = vm.avatar(fileId) }
+    val m = Modifier.size(size.dp).clip(RoundedCornerShape(radius.dp))
+    val b = bmp
+    if (b != null) {
+        Image(b, null, modifier = m, contentScale = ContentScale.Crop)
+    } else {
+        Box(m.background(MaterialTheme.colorScheme.primaryContainer), contentAlignment = Alignment.Center) {
+            Text(
+                label.trim().take(1).uppercase().ifEmpty { "#" },
                 color = MaterialTheme.colorScheme.onPrimaryContainer,
                 fontWeight = FontWeight.Bold,
             )
@@ -141,7 +167,7 @@ fun SearchField(value: String, hint: String, onChange: (String) -> Unit) {
         onValueChange = onChange,
         placeholder = { Text(hint) },
         leadingIcon = { Icon(Ic.Search, null) },
-        trailingIcon = { if (value.isNotEmpty()) TextButton(onClick = { onChange("") }) { Text("Clear") } },
+        trailingIcon = { if (value.isNotEmpty()) IconButton(onClick = { onChange("") }) { Icon(Ic.Close, "Clear") } },
         singleLine = true,
         shape = RoundedCornerShape(28.dp),
         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
@@ -161,6 +187,8 @@ private fun kindLabel(kind: String) = when (kind) {
     else -> "Person"
 }
 
+private fun mb(bytes: Long) = "%.1f MB".format(bytes / 1048576.0)
+
 // ---------- library ----------
 
 private data class Group(val key: String, val label: String, val tracks: List<Track>)
@@ -179,6 +207,12 @@ private fun groupTracks(mode: String, list: List<Track>): List<Group> = when (mo
     "artists" -> list.groupBy { it.artist.ifBlank { "Unknown artist" } }
         .map { (k, v) -> Group(k, k, sortTracks(v, "title")) }
         .sortedBy { it.label.lowercase() }
+    "albums" -> list.groupBy { it.album.ifBlank { "Unknown album" } }
+        .map { (k, v) -> Group(k, k, sortTracks(v, "title")) }
+        .sortedWith(compareBy({ it.key == "Unknown album" }, { it.label.lowercase() }))
+    "genres" -> list.groupBy { it.genre.ifBlank { "Unknown genre" } }
+        .map { (k, v) -> Group(k, k, sortTracks(v, "title")) }
+        .sortedWith(compareBy({ it.key == "Unknown genre" }, { it.label.lowercase() }))
     "sources" -> list.groupBy { it.chatTitle }
         .map { (k, v) -> Group(k, k, sortTracks(v, "date_desc")) }
         .sortedByDescending { it.tracks.size }
@@ -194,29 +228,37 @@ fun LibraryScreen(vm: AppViewModel, openSources: () -> Unit) {
     val syncing by vm.syncing.collectAsState()
     val sort by Settings.sortOrder.collectAsState()
     val minDur by Settings.minDuration.collectAsState()
+    val offline by Settings.offlineMode.collectAsState()
+    val downloaded by Library.downloaded.collectAsState()
     val error by vm.error.collectAsState()
+    val update by Updates.available.collectAsState()
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
     var mode by rememberSaveable { mutableStateOf("songs") }
     var query by rememberSaveable { mutableStateOf("") }
     var drill by rememberSaveable { mutableStateOf<String?>(null) }
     var sortMenu by remember { mutableStateOf(false) }
     BackHandler(enabled = drill != null) { drill = null }
 
-    val filtered = remember(all, query, minDur) {
+    val filtered = remember(all, query, minDur, offline, downloaded) {
         val q = query.trim().lowercase()
-        all.filter { it.durationSec >= minDur }.filter {
-            q.isEmpty() || it.title.lowercase().contains(q) || it.artist.lowercase().contains(q) ||
-                it.chatTitle.lowercase().contains(q)
-        }
+        all.filter { it.durationSec >= minDur || it.durationSec == 0 }
+            .filter { !offline || it.key in downloaded }
+            .filter {
+                q.isEmpty() || it.title.lowercase().contains(q) || it.artist.lowercase().contains(q) ||
+                    it.chatTitle.lowercase().contains(q) || it.album.lowercase().contains(q)
+            }
     }
+    val groups = remember(filtered, mode) { if (mode == "songs") emptyList() else groupTracks(mode, filtered) }
 
-    Column(Modifier.fillMaxSize().systemBarsPaddingTop()) {
+    Column(Modifier.fillMaxSize()) {
         Row(
             Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (drill != null) IconButton(onClick = { drill = null }) { Icon(Ic.Back, "Back") }
             Text(
-                if (drill != null) drill!!.let { d -> groupTracks(mode, filtered).firstOrNull { it.key == d }?.label ?: d } else "Library",
+                drill?.let { d -> groups.firstOrNull { it.key == d }?.label ?: d } ?: "Library",
                 style = MaterialTheme.typography.titleLarge,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -224,15 +266,31 @@ fun LibraryScreen(vm: AppViewModel, openSources: () -> Unit) {
             )
             IconButton(onClick = { vm.sync(full = false) }) { Icon(Ic.Refresh, "Sync") }
         }
-        SearchField(query, "Search songs, artists, sources") { query = it }
+        update?.let { u ->
+            Surface(
+                color = MaterialTheme.colorScheme.primaryContainer,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+            ) {
+                Row(Modifier.padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Update ${u.version} is available", Modifier.weight(1f), color = MaterialTheme.colorScheme.onPrimaryContainer)
+                    TextButton(onClick = { scope.launch { Updates.downloadAndInstall(ctx) } }) { Text("Update") }
+                }
+            }
+        }
+        SearchField(query, "Search songs, artists, albums, sources") { query = it }
         if (drill == null) {
             Row(
                 Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                listOf("songs" to "Songs", "artists" to "Artists", "sources" to "Sources", "time" to "Timeline").forEach { (k, l) ->
+                listOf(
+                    "songs" to "Songs", "artists" to "Artists", "albums" to "Albums", "genres" to "Genres",
+                    "sources" to "Sources", "time" to "Timeline",
+                ).forEach { (k, l) ->
                     FilterChip(selected = mode == k, onClick = { mode = k }, label = { Text(l) })
                 }
+                FilterChip(selected = offline, onClick = { Settings.setOffline(!offline) }, label = { Text("Downloaded only") })
             }
         }
         if (syncing != null) {
@@ -241,6 +299,7 @@ fun LibraryScreen(vm: AppViewModel, openSources: () -> Unit) {
                 LinearProgressIndicator(Modifier.fillMaxWidth())
             }
         }
+        DownloadBar()
         if (error != null) Text(error ?: "", color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp))
 
         Box(Modifier.weight(1f)) {
@@ -257,15 +316,25 @@ fun LibraryScreen(vm: AppViewModel, openSources: () -> Unit) {
                     }
                 }
                 filtered.isEmpty() -> Center {
-                    Text(if (syncing != null) "Collecting tracks..." else "No tracks found", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                        if (syncing != null) "Collecting tracks..." else if (offline) "Nothing downloaded yet" else "No tracks found",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
                 drill != null -> {
-                    val g = groupTracks(mode, filtered).firstOrNull { it.key == drill }
-                    TrackList(vm, g?.tracks.orEmpty())
+                    val g = groups.firstOrNull { it.key == drill }
+                    Column(Modifier.fillMaxSize()) {
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text("${g?.tracks?.size ?: 0} tracks", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                            TextButton(onClick = { vm.download(g?.tracks.orEmpty()) }) { Icon(Ic.Download, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Download all") }
+                        }
+                        TrackList(vm, g?.tracks.orEmpty())
+                    }
                 }
                 mode == "songs" -> Column(Modifier.fillMaxSize()) {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text("${filtered.size} tracks", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                        TextButton(onClick = { vm.download(filtered) }) { Icon(Ic.Download, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Download all") }
                         Box {
                             TextButton(onClick = { sortMenu = true }) { Text(sortLabel(sort)) }
                             DropdownMenu(sortMenu, { sortMenu = false }) {
@@ -277,15 +346,23 @@ fun LibraryScreen(vm: AppViewModel, openSources: () -> Unit) {
                     }
                     TrackList(vm, remember(filtered, sort) { sortTracks(filtered, sort) })
                 }
-                else -> {
-                    val groups = remember(filtered, mode) { groupTracks(mode, filtered) }
+                else -> Column(Modifier.fillMaxSize()) {
+                    if (mode == "albums" || mode == "genres") {
+                        Text(
+                            "Albums and genres come from file tags, which are read when a track is downloaded or played.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                        )
+                    }
                     LazyColumn(Modifier.fillMaxSize()) {
                         items(groups, key = { it.key }) { g ->
                             Row(
                                 Modifier.fillMaxWidth().clickable { drill = g.key }.padding(horizontal = 16.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                LetterBadge(g.label)
+                                val coverId = g.tracks.firstOrNull { it.coverFileId != 0 }?.coverFileId ?: 0
+                                if (mode == "albums") Cover(vm, coverId, g.label) else LetterBadge(g.label)
                                 Spacer(Modifier.width(14.dp))
                                 Column(Modifier.weight(1f)) {
                                     Text(g.label, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
@@ -300,6 +377,29 @@ fun LibraryScreen(vm: AppViewModel, openSources: () -> Unit) {
     }
 }
 
+@Composable
+private fun DownloadBar() {
+    val total by Downloads.total.collectAsState()
+    val done by Downloads.done.collectAsState()
+    val active by Downloads.active.collectAsState()
+    val wifi by Downloads.waitingForWifi.collectAsState()
+    if (total == 0) return
+    Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                (if (wifi) "Waiting for Wi-Fi  " else "Downloading  ") + "$done/$total" + (active?.let { "  ${it.title}" } ?: ""),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(onClick = { Downloads.cancelAll() }) { Text("Cancel") }
+        }
+        LinearProgressIndicator(progress = { if (total > 0) done.toFloat() / total else 0f }, modifier = Modifier.fillMaxWidth())
+    }
+}
+
 private fun sortLabel(s: String) = when (s) {
     "date_asc" -> "Oldest first"
     "title" -> "Title A-Z"
@@ -307,20 +407,23 @@ private fun sortLabel(s: String) = when (s) {
     else -> "Newest first"
 }
 
-private fun Modifier.systemBarsPaddingTop(): Modifier = this
-
 @Composable
 private fun TrackList(vm: AppViewModel, list: List<Track>) {
     val np by vm.nowPlaying.collectAsState()
+    val downloaded by Library.downloaded.collectAsState()
     LazyColumn(Modifier.fillMaxSize()) {
         items(list.size, key = { list[it].key }) { i ->
             val t = list[i]
-            val current = np.hasItem && np.title == t.title && np.hasItem
+            val current = np.hasItem && np.key == t.key
+            var menu by remember { mutableStateOf(false) }
+            val isDown = t.key in downloaded
             Row(
-                Modifier.fillMaxWidth().clickable { vm.playQueue(list, i) }.padding(horizontal = 16.dp, vertical = 8.dp),
+                Modifier.fillMaxWidth()
+                    .combinedClickable(onClick = { vm.playQueue(list, i) }, onLongClick = { menu = true })
+                    .padding(start = 16.dp, top = 6.dp, bottom = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                LetterBadge(t.title, 44)
+                Cover(vm, t.coverFileId, t.title, 46)
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
                     Text(
@@ -331,14 +434,24 @@ private fun TrackList(vm: AppViewModel, list: List<Track>) {
                         fontWeight = FontWeight.Medium,
                     )
                     Text(
-                        listOf(t.artist, t.chatTitle).filter { it.isNotBlank() }.joinToString("  \u2022  "),
+                        listOf(t.artist, t.album, t.chatTitle).filter { it.isNotBlank() }.distinct().joinToString("  \u2022  "),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                Text(fmt(t.durationSec * 1000L), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (isDown) Icon(Ic.Check, "Downloaded", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+                if (t.durationSec > 0) Text("  " + fmt(t.durationSec * 1000L), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Box {
+                    IconButton(onClick = { menu = true }) { Icon(Ic.More, "More") }
+                    DropdownMenu(menu, { menu = false }) {
+                        DropdownMenuItem(text = { Text("Play next") }, onClick = { vm.playNext(t); menu = false })
+                        DropdownMenuItem(text = { Text("Add to queue") }, onClick = { vm.addToQueue(t); menu = false })
+                        if (isDown) DropdownMenuItem(text = { Text("Remove download") }, onClick = { vm.removeDownloads(listOf(t)); menu = false })
+                        else DropdownMenuItem(text = { Text("Download") }, onClick = { vm.download(listOf(t)); menu = false })
+                    }
+                }
             }
         }
     }
@@ -392,7 +505,7 @@ fun SourcesScreen(vm: AppViewModel) {
             }
         }
         Box(Modifier.weight(1f)) {
-            if (shown.isEmpty() && loading) Center { androidx.compose.material3.CircularProgressIndicator() }
+            if (shown.isEmpty() && loading) Center { CircularProgressIndicator() }
             else if (shown.isEmpty()) Center { Text("Nothing here", color = MaterialTheme.colorScheme.onSurfaceVariant) }
             LazyColumn(Modifier.fillMaxSize()) {
                 items(shown, key = { it.id }) { c ->
@@ -411,6 +524,7 @@ fun SourcesScreen(vm: AppViewModel) {
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
+                        if (c.kind == "bot" || c.kind == "user") TextButton(onClick = { vm.openBot(c) }) { Text("Open") }
                         Switch(checked = on, onCheckedChange = { vm.toggleSource(c) })
                     }
                 }
@@ -429,8 +543,19 @@ fun SettingsScreen(vm: AppViewModel) {
     val sort by Settings.sortOrder.collectAsState()
     val autoSync by Settings.autoSync.collectAsState()
     val minDur by Settings.minDuration.collectAsState()
+    val offline by Settings.offlineMode.collectAsState()
+    val wifiOnly by Settings.wifiOnly.collectAsState()
+    val checkUpd by Settings.checkUpdates.collectAsState()
     val tracks by vm.tracks.collectAsState()
     val sources by vm.sources.collectAsState()
+    val downloaded by Library.downloaded.collectAsState()
+    val update by Updates.available.collectAsState()
+    val ustatus by Updates.status.collectAsState()
+    val uprogress by Updates.progress.collectAsState()
+    val note by vm.botNote.collectAsState()
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val downTracks = tracks.filter { it.key in downloaded }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 12.dp)) {
         Text("Settings", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
 
@@ -462,10 +587,40 @@ fun SettingsScreen(vm: AppViewModel) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
         )
-        Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.padding(horizontal = 12.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick = { vm.sync(full = false) }) { Text("Sync now") }
             OutlinedButton(onClick = { vm.rebuildIndex() }) { Text("Rebuild index") }
             OutlinedButton(onClick = { vm.clearIndex() }) { Text("Clear index") }
+        }
+
+        SectionTitle("Offline")
+        SwitchRow("Offline mode", "Only show tracks stored on this device", offline, true) { Settings.setOffline(it) }
+        SwitchRow("Download on Wi-Fi only", "Explicit downloads wait for an unmetered network", wifiOnly, true) { Settings.setWifiOnly(it) }
+        Text(
+            "${downTracks.size} tracks stored on this device (${mb(downTracks.sumOf { it.size })})",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+        )
+        Row(Modifier.padding(horizontal = 12.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = { vm.verifyDownloads() }) { Text("Re-check storage") }
+            OutlinedButton(onClick = { vm.scanTags() }) { Text("Read tags of downloads") }
+            OutlinedButton(onClick = { vm.removeDownloads(downTracks) }) { Text("Delete downloads") }
+        }
+        if (note != null) Text(note ?: "", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+
+        SectionTitle("Updates")
+        Text(
+            "Installed version ${BuildConfig.VERSION_NAME}" + (ustatus?.let { "\n$it" } ?: ""),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+        )
+        uprogress?.let { LinearProgressIndicator(progress = { it }, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) }
+        SwitchRow("Check on start", "Look for a new release when the app opens", checkUpd, true) { Settings.setCheckUpdates(it) }
+        Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = { scope.launch { Updates.check() } }) { Text("Check for updates") }
+            if (update != null) OutlinedButton(onClick = { scope.launch { Updates.downloadAndInstall(ctx) } }) { Text("Update to ${update?.version}") }
         }
 
         SectionTitle("Account")
@@ -475,7 +630,7 @@ fun SettingsScreen(vm: AppViewModel) {
 
         SectionTitle("About")
         Text(
-            "TG Music ${BuildConfig.VERSION_NAME}\nOpen source: github.com/Sulaimansu/tg-music-player",
+            "TG Music ${BuildConfig.VERSION_NAME}\nOpen source: github.com/Sulaimansu/tg-music-player\nUnofficial app that uses the Telegram API.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 16.dp),
@@ -521,12 +676,14 @@ private fun ChipRow(title: String, options: List<Pair<String, String>>, current:
 
 @Composable
 fun MiniPlayer(vm: AppViewModel, np: NowPlaying, onOpen: () -> Unit) {
+    val tracks by vm.tracks.collectAsState()
+    val cover = remember(np.key, tracks) { tracks.firstOrNull { it.key == np.key }?.coverFileId ?: 0 }
     Surface(tonalElevation = 3.dp, modifier = Modifier.fillMaxWidth().clickable { onOpen() }) {
         Column {
             val frac = if (np.durationMs > 0) (np.positionMs.toFloat() / np.durationMs).coerceIn(0f, 1f) else 0f
             LinearProgressIndicator(progress = { frac }, modifier = Modifier.fillMaxWidth().height(2.dp))
             Row(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                LetterBadge(np.title, 40)
+                Cover(vm, cover, np.title, 40, 10)
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(np.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
@@ -542,25 +699,45 @@ fun MiniPlayer(vm: AppViewModel, np: NowPlaying, onOpen: () -> Unit) {
 @Composable
 fun FullPlayer(vm: AppViewModel, np: NowPlaying, onClose: () -> Unit) {
     var drag by remember { mutableStateOf<Float?>(null) }
+    var showQueue by remember { mutableStateOf(false) }
+    val tracks by vm.tracks.collectAsState()
+    val queue by vm.queue.collectAsState()
+    val cover = remember(np.key, tracks) { tracks.firstOrNull { it.key == np.key }?.coverFileId ?: 0 }
+    BackHandler(enabled = showQueue) { showQueue = false }
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-        Column(Modifier.fillMaxSize().systemBarsPadding().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Row(Modifier.fillMaxWidth()) {
+        Column(Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onClose) { Icon(Ic.Down, "Close") }
+                Spacer(Modifier.weight(1f))
+                IconButton(onClick = { showQueue = !showQueue }) {
+                    Icon(Ic.Queue, "Queue", tint = if (showQueue) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
+                }
             }
-            Spacer(Modifier.weight(1f))
-            Box(
-                Modifier.size(260.dp).clip(RoundedCornerShape(28.dp)).background(MaterialTheme.colorScheme.primaryContainer),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(Ic.Library, null, modifier = Modifier.size(96.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
+            if (showQueue) {
+                Text("Queue  (${queue.size})", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(bottom = 8.dp))
+                LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
+                    items(queue, key = { it.index.toString() + it.key }) { q ->
+                        val cur = q.index == np.index
+                        Row(Modifier.fillMaxWidth().clickable { vm.jumpTo(q.index) }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(q.title, maxLines = 1, overflow = TextOverflow.Ellipsis, color = if (cur) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface, fontWeight = if (cur) FontWeight.Bold else FontWeight.Normal)
+                                Text(q.artist, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            if (!cur) IconButton(onClick = { vm.removeFromQueue(q.index) }) { Icon(Ic.Close, "Remove") }
+                        }
+                    }
+                }
+            } else {
+                Spacer(Modifier.weight(1f))
+                Cover(vm, cover, np.title, 280, 28)
+                Spacer(Modifier.height(28.dp))
+                Text(np.title, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(np.artist, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (np.source.isNotBlank() && np.source != np.artist) {
+                    Text(np.source, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                Spacer(Modifier.weight(1f))
             }
-            Spacer(Modifier.height(28.dp))
-            Text(np.title, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(np.artist, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (np.source.isNotBlank() && np.source != np.artist) {
-                Text(np.source, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            Spacer(Modifier.height(20.dp))
             val dur = np.durationMs
             val frac = if (dur > 0) (np.positionMs.toFloat() / dur).coerceIn(0f, 1f) else 0f
             Slider(
@@ -583,7 +760,7 @@ fun FullPlayer(vm: AppViewModel, np: NowPlaying, onClose: () -> Unit) {
                     Modifier.size(72.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary).clickable { vm.togglePlay() },
                     contentAlignment = Alignment.Center,
                 ) {
-                    if (np.buffering && !np.isPlaying) androidx.compose.material3.CircularProgressIndicator(Modifier.size(32.dp), color = MaterialTheme.colorScheme.onPrimary)
+                    if (np.buffering && !np.isPlaying) CircularProgressIndicator(Modifier.size(32.dp), color = MaterialTheme.colorScheme.onPrimary)
                     else Icon(if (np.isPlaying) Ic.Pause else Ic.Play, "Play or pause", modifier = Modifier.size(36.dp), tint = MaterialTheme.colorScheme.onPrimary)
                 }
                 IconButton(onClick = { vm.next() }, modifier = Modifier.size(56.dp)) { Icon(Ic.Next, "Next", modifier = Modifier.size(32.dp)) }
@@ -595,7 +772,7 @@ fun FullPlayer(vm: AppViewModel, np: NowPlaying, onClose: () -> Unit) {
                     )
                 }
             }
-            Spacer(Modifier.weight(1f))
+            Spacer(Modifier.height(24.dp))
         }
     }
 }

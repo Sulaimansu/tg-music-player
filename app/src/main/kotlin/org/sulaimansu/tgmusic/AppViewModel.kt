@@ -14,6 +14,8 @@ import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import dev.g000sha256.tdl.TdlResult
+import dev.g000sha256.tdl.dto.AuthorizationStateReady
+import dev.g000sha256.tdl.dto.CallbackQueryPayloadData
 import dev.g000sha256.tdl.dto.Chat
 import dev.g000sha256.tdl.dto.ChatList
 import dev.g000sha256.tdl.dto.ChatListArchive
@@ -22,14 +24,25 @@ import dev.g000sha256.tdl.dto.ChatListMain
 import dev.g000sha256.tdl.dto.ChatTypeBasicGroup
 import dev.g000sha256.tdl.dto.ChatTypePrivate
 import dev.g000sha256.tdl.dto.ChatTypeSupergroup
+import dev.g000sha256.tdl.dto.FormattedText
+import dev.g000sha256.tdl.dto.InlineKeyboardButtonTypeCallback
+import dev.g000sha256.tdl.dto.InlineKeyboardButtonTypeUrl
+import dev.g000sha256.tdl.dto.InputMessageText
 import dev.g000sha256.tdl.dto.Message
 import dev.g000sha256.tdl.dto.MessageAudio
+import dev.g000sha256.tdl.dto.MessageDocument
+import dev.g000sha256.tdl.dto.MessageText
+import dev.g000sha256.tdl.dto.ReplyMarkupInlineKeyboard
+import dev.g000sha256.tdl.dto.SearchMessagesFilter
 import dev.g000sha256.tdl.dto.SearchMessagesFilterAudio
+import dev.g000sha256.tdl.dto.SearchMessagesFilterDocument
 import dev.g000sha256.tdl.dto.UserTypeBot
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.guava.await
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -47,12 +60,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val syncing = MutableStateFlow<String?>(null)
     val error = MutableStateFlow<String?>(null)
     val nowPlaying = MutableStateFlow(NowPlaying())
+    val queue = MutableStateFlow<List<QueueEntry>>(emptyList())
     val authBusy = MutableStateFlow(false)
+
+    // bot / chat console
+    val botChat = MutableStateFlow<ChatItem?>(null)
+    val botMsgs = MutableStateFlow<List<BotMsg>>(emptyList())
+    val botNote = MutableStateFlow<String?>(null)
 
     private var controller: MediaController? = null
     private var syncJob: Job? = null
     private var searchJob: Job? = null
     private var chatsJob: Job? = null
+    private var botJob: Job? = null
     private val chatCache = HashMap<Long, ChatItem>()
     private var meId = 0L
     private val avatars = LruCache<Int, ImageBitmap>(300)
@@ -60,14 +80,22 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     init {
         connectPlayer()
         viewModelScope.launch {
-            // Start an automatic sync once Telegram is ready.
             Tdl.auth.collect { st ->
-                if (st is dev.g000sha256.tdl.dto.AuthorizationStateReady) {
+                if (st is AuthorizationStateReady) {
                     meId = (c.getMe() as? TdlResult.Success)?.result?.id ?: 0L
                     if (Settings.autoSync.value) sync(full = false)
+                    verifyDownloads()
                 }
             }
         }
+        viewModelScope.launch {
+            // persist tag/metadata changes made in the background
+            while (true) {
+                delay(5000)
+                if (Library.dirty) withContext(Dispatchers.IO) { Library.saveTracks() }
+            }
+        }
+        if (Settings.checkUpdates.value) viewModelScope.launch { Updates.check() }
     }
 
     // ---- player connection ----
@@ -78,7 +106,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     getApplication(),
                     ComponentName(getApplication(), MusicService::class.java),
                 )
-                controller = MediaController.Builder(getApplication(), token).buildAsync().await()
+                val ctl = MediaController.Builder(getApplication(), token).buildAsync().await()
+                controller = ctl
+                ctl.addListener(object : Player.Listener {
+                    override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) = refreshQueue()
+                    override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) = refreshQueue()
+                })
+                refreshQueue()
             } catch (e: Exception) {
                 error.value = "Player: ${e.message}"
             }
@@ -89,11 +123,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private fun refreshQueue() {
+        val p = controller ?: return
+        queue.value = (0 until p.mediaItemCount).map { i ->
+            val it = p.getMediaItemAt(i)
+            QueueEntry(i, it.mediaId, it.mediaMetadata.title?.toString().orEmpty(), it.mediaMetadata.artist?.toString().orEmpty())
+        }
+    }
+
     private fun refreshNowPlaying() {
         val p = controller ?: return
         val item = p.currentMediaItem
         nowPlaying.value = NowPlaying(
             hasItem = item != null,
+            key = item?.mediaId.orEmpty(),
             title = item?.mediaMetadata?.title?.toString().orEmpty(),
             artist = item?.mediaMetadata?.artist?.toString().orEmpty(),
             source = item?.mediaMetadata?.albumTitle?.toString().orEmpty(),
@@ -103,6 +146,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             durationMs = p.duration.coerceAtLeast(0L),
             shuffle = p.shuffleModeEnabled,
             repeat = p.repeatMode,
+            index = p.currentMediaItemIndex,
         )
     }
 
@@ -123,6 +167,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             controller?.pause()
             controller?.clearMediaItems()
+            Downloads.cancelAll()
             Library.clear()
             c.logOut()
         }
@@ -215,7 +260,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val cur = sources.value
         if (cur.any { it.id == item.id }) {
             Library.sources.value = cur.filter { it.id != item.id }
-            Library.tracks.value = Library.tracks.value.filter { it.chatId != item.id }
+            Library.tracks.update { l -> l.filter { it.chatId != item.id } }
             viewModelScope.launch(Dispatchers.IO) { Library.saveSources(); Library.saveTracks() }
         } else {
             Library.sources.value = cur + SourceRef(item.id, item.title, item.kind, item.photoFileId)
@@ -225,25 +270,28 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun rebuildIndex() {
-        Library.sources.value = Library.sources.value.map { it.copy(fullySynced = false) }
-        Library.tracks.value = emptyList()
+        Library.sources.value = Library.sources.value.map { it.copy(fullySynced = false, mark = 0L) }
         sync(full = true)
     }
 
     fun clearIndex() {
         syncJob?.cancel()
-        Library.sources.value = Library.sources.value.map { it.copy(fullySynced = false) }
+        syncing.value = null
+        Library.sources.value = Library.sources.value.map { it.copy(fullySynced = false, mark = 0L) }
         Library.tracks.value = emptyList()
-        viewModelScope.launch(Dispatchers.IO) { Library.saveSources(); Library.saveTracks() }
+        Library.downloaded.value = emptySet()
+        viewModelScope.launch(Dispatchers.IO) { Library.saveSources(); Library.saveTracks(); Library.saveDownloaded() }
     }
 
     fun sync(full: Boolean) {
         if (syncJob?.isActive == true) return
         syncJob = viewModelScope.launch {
+            error.value = null
             val list = Library.sources.value
             for ((i, src) in list.withIndex()) {
                 syncing.value = "${i + 1}/${list.size}  ${src.title}"
-                syncSource(src, full)
+                val fresh = Library.sources.value.firstOrNull { it.id == src.id } ?: continue
+                syncSource(fresh, full)
             }
             syncing.value = null
         }
@@ -251,82 +299,272 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private suspend fun syncSource(src: SourceRef, full: Boolean) {
         c.getChat(chatId = src.id)
-        val known = HashSet<String>()
-        Library.tracks.value.forEach { if (it.chatId == src.id) known.add(it.key) }
         val incremental = !full && src.fullySynced
-        var from = 0L
-        var completed = false
-        val added = ArrayList<Track>()
-        while (true) {
-            val r = c.searchChatMessages(
-                chatId = src.id,
-                topicId = null,
-                query = "",
-                senderId = null,
-                fromMessageId = from,
-                offset = 0,
-                limit = 100,
-                filter = SearchMessagesFilterAudio(),
-            )
-            val found = (r as? TdlResult.Success)?.result
-            if (found == null) {
-                error.value = r.errorOrNull()
-                break
+        var newMark = src.mark
+        var ok = true
+        val filters = listOf<SearchMessagesFilter>(SearchMessagesFilterAudio(), SearchMessagesFilterDocument())
+        for (filter in filters) {
+            var from = 0L
+            var first = true
+            while (true) {
+                val r = c.searchChatMessages(
+                    chatId = src.id,
+                    topicId = null,
+                    query = "",
+                    senderId = null,
+                    fromMessageId = from,
+                    offset = 0,
+                    limit = 100,
+                    filter = filter,
+                )
+                val found = (r as? TdlResult.Success)?.result
+                if (found == null) {
+                    error.value = r.errorOrNull()
+                    ok = false
+                    break
+                }
+                if (found.messages.isEmpty()) break
+                if (first) {
+                    newMark = maxOf(newMark, found.messages.maxOf { it.id })
+                    first = false
+                }
+                val parsed = found.messages.mapNotNull { toTrack(it, src) }
+                mergeTracks(parsed)
+                syncing.value = "${src.title}: ${Library.tracks.value.count { it.chatId == src.id }}"
+                if (incremental && found.messages.minOf { it.id } <= src.mark) break
+                from = found.nextFromMessageId
+                if (from == 0L) break
             }
-            if (found.messages.isEmpty()) { completed = true; break }
-            val fresh = found.messages.mapNotNull { toTrack(it, src) }.filter { known.add(it.key) }
-            added.addAll(fresh)
-            syncing.value = "${src.title}: ${known.size}"
-            if (added.isNotEmpty() && fresh.isNotEmpty()) {
-                // publish progress so tracks appear while syncing
-                Library.tracks.value = Library.tracks.value + fresh
-            }
-            if (incremental && fresh.isEmpty()) { completed = true; break }
-            from = found.nextFromMessageId
-            if (from == 0L) { completed = true; break }
+            if (!ok) break
         }
-        if (completed) {
-            Library.sources.value = Library.sources.value.map { if (it.id == src.id) it.copy(fullySynced = true) else it }
+        if (ok) {
+            Library.sources.value = Library.sources.value.map {
+                if (it.id == src.id) it.copy(fullySynced = true, mark = newMark) else it
+            }
         }
         withContext(Dispatchers.IO) { Library.saveTracks(); Library.saveSources() }
     }
 
+    private fun mergeTracks(parsed: List<Track>) {
+        Library.tracks.update { cur ->
+            val m = LinkedHashMap<String, Track>()
+            cur.forEach { m[it.key] = it }
+            for (t in parsed) {
+                val o = m[t.key]
+                m[t.key] = if (o == null) t else t.copy(
+                    album = o.album, genre = o.genre, year = o.year,
+                    artist = t.artist.ifBlank { o.artist },
+                )
+            }
+            m.values.toList()
+        }
+    }
+
     private fun toTrack(m: Message, src: SourceRef): Track? {
-        val a = (m.content as? MessageAudio)?.audio ?: return null
-        val name = a.fileName.substringBeforeLast('.')
-        return Track(
-            chatId = m.chatId,
-            messageId = m.id,
-            title = a.title.ifBlank { name }.ifBlank { "Track" },
-            artist = a.performer,
-            durationSec = a.duration,
-            mime = a.mimeType,
-            date = m.date,
-            chatTitle = src.title,
-        )
+        when (val ct = m.content) {
+            is MessageAudio -> {
+                val a = ct.audio
+                val name = a.fileName.substringBeforeLast('.')
+                val cover = a.albumCoverThumbnail?.file?.id ?: a.externalAlbumCovers.firstOrNull()?.file?.id ?: 0
+                return Track(
+                    chatId = m.chatId, messageId = m.id,
+                    title = a.title.ifBlank { name }.ifBlank { "Track" },
+                    artist = a.performer, durationSec = a.duration, mime = a.mimeType,
+                    date = m.date, chatTitle = src.title,
+                    fileId = a.audio.id, size = a.audio.size, coverFileId = cover,
+                )
+            }
+            is MessageDocument -> {
+                val d = ct.document
+                if (!isAudioDocument(d)) return null
+                val name = d.fileName.substringBeforeLast('.')
+                var title = name.ifBlank { "Track" }
+                var artist = ""
+                if (name.contains(" - ")) {
+                    artist = name.substringBefore(" - ").trim()
+                    title = name.substringAfter(" - ").trim().ifBlank { title }
+                }
+                return Track(
+                    chatId = m.chatId, messageId = m.id, title = title, artist = artist,
+                    durationSec = 0, mime = d.mimeType, date = m.date, chatTitle = src.title,
+                    fileId = d.document.id, size = d.document.size,
+                    coverFileId = d.thumbnail?.file?.id ?: 0,
+                )
+            }
+            else -> return null
+        }
+    }
+
+    // ---- downloads / tags ----
+    fun download(list: List<Track>) = Downloads.enqueue(getApplication(), list)
+
+    fun removeDownloads(list: List<Track>) {
+        viewModelScope.launch { Downloads.deleteDownloads(list) }
+    }
+
+    /** Re-check which indexed tracks are really stored on the device. */
+    fun verifyDownloads() {
+        viewModelScope.launch {
+            val found = HashSet<String>()
+            for (t in Library.tracks.value) {
+                if (t.fileId == 0) continue
+                val f = (c.getFile(fileId = t.fileId) as? TdlResult.Success)?.result ?: continue
+                if (f.local.isDownloadingCompleted && f.local.path.isNotEmpty()) found.add(t.key)
+            }
+            // keep entries for tracks whose fileId could not be checked
+            val unchecked = Library.downloaded.value.filter { k -> Library.tracks.value.none { it.key == k && it.fileId != 0 } }
+            Library.downloaded.value = found + unchecked
+            withContext(Dispatchers.IO) { Library.saveDownloaded() }
+        }
+    }
+
+    fun scanTags() {
+        viewModelScope.launch {
+            var n = 0
+            for (t in Library.tracks.value) {
+                if (t.key !in Library.downloaded.value || t.album.isNotBlank() || t.fileId == 0) continue
+                val f = (c.getFile(fileId = t.fileId) as? TdlResult.Success)?.result ?: continue
+                if (f.local.path.isNotEmpty()) { withContext(Dispatchers.IO) { Tagger.read(f.local.path, t.key) }; n++ }
+            }
+            withContext(Dispatchers.IO) { Library.saveTracks() }
+            botNote.value = "Read tags of $n downloaded tracks"
+        }
+    }
+
+    // ---- bot / chat console ----
+    private fun toBotMsg(m: Message, chat: ChatItem): BotMsg {
+        val track = toTrack(m, SourceRef(chat.id, chat.title, chat.kind))
+        val text = when (val ct = m.content) {
+            is MessageText -> ct.text.text
+            is MessageAudio -> ct.caption.text
+            is MessageDocument -> ct.caption.text.ifBlank { ct.document.fileName }
+            else -> "[${ct::class.simpleName.orEmpty().removePrefix("Message")}]"
+        }
+        val rows = (m.replyMarkup as? ReplyMarkupInlineKeyboard)?.rows?.map { row ->
+            row.map { b ->
+                when (val ty = b.type) {
+                    is InlineKeyboardButtonTypeCallback -> Btn(b.text, "cb", ty.data, "")
+                    is InlineKeyboardButtonTypeUrl -> Btn(b.text, "url", null, ty.url)
+                    else -> Btn(b.text, "other", null, "")
+                }
+            }
+        }.orEmpty()
+        return BotMsg(m.id, text, m.isOutgoing, track, rows, m.date)
+    }
+
+    private fun upsertBot(msg: BotMsg) {
+        botMsgs.update { cur -> (cur.filter { it.id != msg.id } + msg).sortedByDescending { it.id } }
+    }
+
+    fun openBot(item: ChatItem) {
+        botChat.value = item
+        botMsgs.value = emptyList()
+        botNote.value = null
+        botJob?.cancel()
+        botJob = viewModelScope.launch {
+            c.openChat(chatId = item.id)
+            val refetch: suspend (Long) -> Unit = { id ->
+                (c.getMessage(chatId = item.id, messageId = id) as? TdlResult.Success)?.result?.let { upsertBot(toBotMsg(it, item)) }
+            }
+            launch(start = CoroutineStart.UNDISPATCHED) {
+                c.newMessageUpdates.collect { u -> if (u.message.chatId == item.id) upsertBot(toBotMsg(u.message, item)) }
+            }
+            launch(start = CoroutineStart.UNDISPATCHED) {
+                c.messageContentUpdates.collect { u -> if (u.chatId == item.id) refetch(u.messageId) }
+            }
+            launch(start = CoroutineStart.UNDISPATCHED) {
+                c.messageEditedUpdates.collect { u -> if (u.chatId == item.id) refetch(u.messageId) }
+            }
+            launch(start = CoroutineStart.UNDISPATCHED) {
+                c.messageSendSucceededUpdates.collect { u ->
+                    if (u.message.chatId == item.id) {
+                        botMsgs.update { cur -> cur.filter { it.id != u.oldMessageId } }
+                        upsertBot(toBotMsg(u.message, item))
+                    }
+                }
+            }
+            val h = c.getChatHistory(chatId = item.id, fromMessageId = 0L, offset = 0, limit = 40, onlyLocal = false)
+            (h as? TdlResult.Success)?.result?.messages?.forEach { upsertBot(toBotMsg(it, item)) }
+        }
+    }
+
+    fun closeBot() {
+        val id = botChat.value?.id
+        botJob?.cancel()
+        botChat.value = null
+        if (id != null) viewModelScope.launch { c.closeChat(chatId = id) }
+    }
+
+    fun sendBotText(text: String) {
+        val chat = botChat.value ?: return
+        if (text.isBlank()) return
+        viewModelScope.launch {
+            val r = c.sendMessage(
+                chatId = chat.id,
+                inputMessageContent = InputMessageText(
+                    text = FormattedText(text = text, entities = emptyArray()),
+                    linkPreviewOptions = null,
+                    clearDraft = true,
+                ),
+            )
+            (r as? TdlResult.Success)?.result?.let { upsertBot(toBotMsg(it, chat)) }
+            r.errorOrNull()?.let { botNote.value = it }
+        }
+    }
+
+    fun pressButton(msg: BotMsg, b: Btn) {
+        val chat = botChat.value ?: return
+        val data = b.data ?: return
+        viewModelScope.launch {
+            val r = c.getCallbackQueryAnswer(chatId = chat.id, messageId = msg.id, payload = CallbackQueryPayloadData(data = data))
+            val ans = (r as? TdlResult.Success)?.result
+            botNote.value = ans?.text?.takeIf { it.isNotBlank() } ?: r.errorOrNull()
+        }
     }
 
     // ---- playback ----
+    private fun mediaItemOf(t: Track): MediaItem =
+        MediaItem.Builder()
+            .setMediaId(t.key)
+            .setUri("tg://msg/${t.chatId}/${t.messageId}")
+            .setMimeType(t.mime.ifBlank { null })
+            .setMediaMetadata(
+                MediaMetadata.Builder()
+                    .setTitle(t.title)
+                    .setArtist(t.artist.ifBlank { t.chatTitle })
+                    .setAlbumTitle(t.album.ifBlank { t.chatTitle })
+                    .build(),
+            )
+            .build()
+
     fun playQueue(list: List<Track>, index: Int) {
         val p = controller ?: return
         if (index !in list.indices) return
-        val items = list.map { t ->
-            MediaItem.Builder()
-                .setMediaId(t.key)
-                .setUri("tg://msg/${t.chatId}/${t.messageId}")
-                .setMimeType(t.mime.ifBlank { null })
-                .setMediaMetadata(
-                    MediaMetadata.Builder()
-                        .setTitle(t.title)
-                        .setArtist(t.artist.ifBlank { t.chatTitle })
-                        .setAlbumTitle(t.chatTitle)
-                        .build(),
-                )
-                .build()
-        }
-        p.setMediaItems(items, index, 0L)
+        p.setMediaItems(list.map { mediaItemOf(it) }, index, 0L)
         p.prepare()
         p.play()
+    }
+
+    fun playNext(t: Track) {
+        val p = controller ?: return
+        if (p.mediaItemCount == 0) { playQueue(listOf(t), 0); return }
+        p.addMediaItem(p.currentMediaItemIndex + 1, mediaItemOf(t))
+    }
+
+    fun addToQueue(t: Track) {
+        val p = controller ?: return
+        if (p.mediaItemCount == 0) { playQueue(listOf(t), 0); return }
+        p.addMediaItem(mediaItemOf(t))
+    }
+
+    fun jumpTo(i: Int) {
+        val p = controller ?: return
+        if (i in 0 until p.mediaItemCount) { p.seekToDefaultPosition(i); p.play() }
+    }
+
+    fun removeFromQueue(i: Int) {
+        val p = controller ?: return
+        if (i in 0 until p.mediaItemCount) p.removeMediaItem(i)
     }
 
     fun togglePlay() {

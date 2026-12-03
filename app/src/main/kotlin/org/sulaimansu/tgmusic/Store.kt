@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.os.Build
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -17,6 +18,9 @@ object Settings {
     val sortOrder = MutableStateFlow("date_desc") // date_desc, date_asc, title, artist
     val autoSync = MutableStateFlow(true)
     val minDuration = MutableStateFlow(0) // seconds, tracks shorter than this are hidden
+    val offlineMode = MutableStateFlow(false) // only show downloaded tracks
+    val wifiOnly = MutableStateFlow(true) // explicit downloads only on unmetered networks
+    val checkUpdates = MutableStateFlow(true)
 
     fun init(ctx: Context) {
         sp = ctx.getSharedPreferences("settings", Context.MODE_PRIVATE)
@@ -26,6 +30,9 @@ object Settings {
         sortOrder.value = sp.getString("sort", "date_desc") ?: "date_desc"
         autoSync.value = sp.getBoolean("autosync", true)
         minDuration.value = sp.getInt("mindur", 0)
+        offlineMode.value = sp.getBoolean("offline", false)
+        wifiOnly.value = sp.getBoolean("wifionly", true)
+        checkUpdates.value = sp.getBoolean("checkupd", true)
     }
 
     fun setThemeMode(v: String) { themeMode.value = v; sp.edit().putString("theme", v).apply() }
@@ -34,16 +41,25 @@ object Settings {
     fun setSort(v: String) { sortOrder.value = v; sp.edit().putString("sort", v).apply() }
     fun setAutoSync(v: Boolean) { autoSync.value = v; sp.edit().putBoolean("autosync", v).apply() }
     fun setMinDuration(v: Int) { minDuration.value = v; sp.edit().putInt("mindur", v).apply() }
+    fun setOffline(v: Boolean) { offlineMode.value = v; sp.edit().putBoolean("offline", v).apply() }
+    fun setWifiOnly(v: Boolean) { wifiOnly.value = v; sp.edit().putBoolean("wifionly", v).apply() }
+    fun setCheckUpdates(v: Boolean) { checkUpdates.value = v; sp.edit().putBoolean("checkupd", v).apply() }
 }
 
 /** Offline index of tracks from the chosen sources, stored as JSON files. */
 object Library {
+    private const val SCHEMA = 3
     private lateinit var dir: File
     val tracks = MutableStateFlow<List<Track>>(emptyList())
     val sources = MutableStateFlow<List<SourceRef>>(emptyList())
+    /** Keys of tracks whose audio file is fully stored on the device. */
+    val downloaded = MutableStateFlow<Set<String>>(emptySet())
+    @Volatile var dirty = false
 
     fun init(ctx: Context) {
         dir = ctx.filesDir
+        val sp = ctx.getSharedPreferences("library", Context.MODE_PRIVATE)
+        val old = sp.getInt("schema", 0)
         try {
             val sf = File(dir, "sources.json")
             if (sf.exists()) {
@@ -52,7 +68,10 @@ object Library {
                     val o = a.getJSONObject(i)
                     SourceRef(
                         o.getLong("id"), o.getString("title"), o.getString("kind"),
-                        o.optInt("photo", 0), o.optBoolean("synced", false),
+                        o.optInt("photo", 0),
+                        // older indexes lack covers, document audio and the scan mark: rescan once
+                        o.optBoolean("synced", false) && old >= SCHEMA,
+                        o.optLong("mark", 0L),
                     )
                 }
             }
@@ -64,11 +83,19 @@ object Library {
                     Track(
                         o.getLong("c"), o.getLong("m"), o.getString("t"), o.getString("a"),
                         o.getInt("d"), o.getString("mi"), o.getInt("dt"), o.getString("ct"),
+                        o.optInt("f", 0), o.optLong("sz", 0L), o.optInt("cv", 0),
+                        o.optString("al", ""), o.optString("gn", ""), o.optInt("yr", 0),
                     )
                 }
             }
+            val df = File(dir, "downloaded.json")
+            if (df.exists()) {
+                val a = JSONArray(df.readText())
+                downloaded.value = (0 until a.length()).map { a.getString(it) }.toSet()
+            }
         } catch (_: Exception) {
         }
+        sp.edit().putInt("schema", SCHEMA).apply()
     }
 
     @Synchronized
@@ -76,25 +103,54 @@ object Library {
         val a = JSONArray()
         for (s in sources.value) a.put(
             JSONObject().put("id", s.id).put("title", s.title).put("kind", s.kind)
-                .put("photo", s.photoFileId).put("synced", s.fullySynced),
+                .put("photo", s.photoFileId).put("synced", s.fullySynced).put("mark", s.mark),
         )
         File(dir, "sources.json").writeText(a.toString())
     }
 
     @Synchronized
     fun saveTracks() {
+        dirty = false
         val a = JSONArray()
         for (t in tracks.value) a.put(
             JSONObject().put("c", t.chatId).put("m", t.messageId).put("t", t.title).put("a", t.artist)
-                .put("d", t.durationSec).put("mi", t.mime).put("dt", t.date).put("ct", t.chatTitle),
+                .put("d", t.durationSec).put("mi", t.mime).put("dt", t.date).put("ct", t.chatTitle)
+                .put("f", t.fileId).put("sz", t.size).put("cv", t.coverFileId)
+                .put("al", t.album).put("gn", t.genre).put("yr", t.year),
         )
         File(dir, "tracks.json").writeText(a.toString())
+    }
+
+    @Synchronized
+    fun saveDownloaded() {
+        val a = JSONArray()
+        for (k in downloaded.value) a.put(k)
+        File(dir, "downloaded.json").writeText(a.toString())
+    }
+
+    fun markDownloaded(key: String, yes: Boolean) {
+        downloaded.update { if (yes) it + key else it - key }
+    }
+
+    fun updateTrack(key: String, f: (Track) -> Track) {
+        tracks.update { l ->
+            val i = l.indexOfFirst { it.key == key }
+            if (i < 0) l else {
+                val n = f(l[i])
+                if (n == l[i]) l else {
+                    dirty = true
+                    l.toMutableList().also { it[i] = n }
+                }
+            }
+        }
     }
 
     fun clear() {
         tracks.value = emptyList()
         sources.value = emptyList()
+        downloaded.value = emptySet()
         saveTracks()
         saveSources()
+        saveDownloaded()
     }
 }

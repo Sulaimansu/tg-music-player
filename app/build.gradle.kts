@@ -17,7 +17,13 @@ val tgApiId: String = System.getenv("TG_API_ID")?.takeIf { it.isNotBlank() }
 val tgApiHash: String = System.getenv("TG_API_HASH")?.takeIf { it.isNotBlank() }
     ?: localProps.getProperty("tg.api.hash") ?: ""
 
-val appVersionName: String = System.getenv("APP_VERSION")?.takeIf { it.isNotBlank() } ?: "0.2.0"
+val appVersionName: String = System.getenv("APP_VERSION")?.takeIf { it.isNotBlank() } ?: "0.3.0"
+// versionCode must grow with every release or Android refuses to update the installed app.
+val appVersionCode: Int = appVersionName.split(".").mapNotNull { it.takeWhile { c -> c.isDigit() }.toIntOrNull() }
+    .let { p -> (p.getOrElse(0) { 0 }) * 10000 + (p.getOrElse(1) { 0 }) * 100 + (p.getOrElse(2) { 0 }) }
+
+// Release signing: a persistent keystore supplied by CI secrets (never committed).
+val ksPath: String? = System.getenv("KEYSTORE_PATH")?.takeIf { it.isNotBlank() }
 
 android {
     namespace = "org.sulaimansu.tgmusic"
@@ -27,7 +33,7 @@ android {
         applicationId = "org.sulaimansu.tgmusic"
         minSdk = 24
         targetSdk = 36
-        versionCode = 2
+        versionCode = appVersionCode
         versionName = appVersionName
         buildConfigField("int", "TG_API_ID", tgApiId)
         buildConfigField("String", "TG_API_HASH", "\"$tgApiHash\"")
@@ -36,12 +42,23 @@ android {
         }
     }
 
+    signingConfigs {
+        if (ksPath != null) {
+            create("tgrelease") {
+                storeFile = file(ksPath)
+                storePassword = System.getenv("KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("KEY_ALIAS")
+                keyPassword = System.getenv("KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
             isShrinkResources = false
-            // Signed with the debug key so the APK is installable straight from Releases.
-            signingConfig = signingConfigs.getByName("debug")
+            // CI builds use the persistent release key; local builds without it fall back to the debug key.
+            signingConfig = if (ksPath != null) signingConfigs.getByName("tgrelease") else signingConfigs.getByName("debug")
         }
     }
 

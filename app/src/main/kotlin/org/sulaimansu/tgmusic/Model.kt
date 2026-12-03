@@ -14,6 +14,8 @@ data class SourceRef(
     val kind: String,
     val photoFileId: Int = 0,
     val fullySynced: Boolean = false,
+    /** Highest message id seen by the last completed scan, used to stop incremental syncs early. */
+    val mark: Long = 0L,
 )
 
 data class Track(
@@ -25,12 +27,19 @@ data class Track(
     val mime: String,
     val date: Int,
     val chatTitle: String,
+    val fileId: Int = 0,
+    val size: Long = 0L,
+    val coverFileId: Int = 0,
+    val album: String = "",
+    val genre: String = "",
+    val year: Int = 0,
 ) {
     val key: String get() = "$chatId:$messageId"
 }
 
 data class NowPlaying(
     val hasItem: Boolean = false,
+    val key: String = "",
     val title: String = "",
     val artist: String = "",
     val source: String = "",
@@ -40,4 +49,19 @@ data class NowPlaying(
     val durationMs: Long = 0L,
     val shuffle: Boolean = false,
     val repeat: Int = 0,
+    val index: Int = 0,
+)
+
+data class QueueEntry(val index: Int, val key: String, val title: String, val artist: String)
+
+/** Inline keyboard button of a bot message. kind: cb (callback), url, other */
+class Btn(val text: String, val kind: String, val data: ByteArray?, val url: String)
+
+class BotMsg(
+    val id: Long,
+    val text: String,
+    val outgoing: Boolean,
+    val track: Track?,
+    val buttons: List<List<Btn>>,
+    val date: Int,
 )

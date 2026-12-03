@@ -71,3 +71,28 @@ fun <T> TdlResult<T>.valueOrNull(): T? = (this as? TdlResult.Success)?.result
 
 fun <T> TdlResult<T>.errorOrNull(): String? =
     (this as? TdlResult.Failure)?.let { "${it.code}: ${it.message}" }
+
+typealias TdFile = dev.g000sha256.tdl.dto.File
+
+/** The audio file of a message, for real audio messages and for audio sent as a document. */
+fun fileOf(content: dev.g000sha256.tdl.dto.MessageContent?): TdFile? = when (content) {
+    is dev.g000sha256.tdl.dto.MessageAudio -> content.audio.audio
+    is dev.g000sha256.tdl.dto.MessageDocument -> content.document.document
+    else -> null
+}
+
+private val audioExt = setOf("mp3", "flac", "m4a", "ogg", "opus", "wav", "aac", "wma", "alac", "oga")
+
+fun isAudioDocument(d: dev.g000sha256.tdl.dto.Document): Boolean =
+    d.mimeType.startsWith("audio/") || d.fileName.substringAfterLast('.', "").lowercase() in audioExt
+
+/** Download one track completely (blocking until done) and return its local path, or null. */
+suspend fun downloadTrackFile(t: Track, priority: Int): String? {
+    val m = (Tdl.client.getMessage(chatId = t.chatId, messageId = t.messageId) as? TdlResult.Success)?.result
+    val f = fileOf(m?.content) ?: return null
+    val r = Tdl.client.downloadFile(fileId = f.id, priority = priority, offset = 0L, limit = 0L, synchronous = true)
+    val file = (r as? TdlResult.Success)?.result ?: return null
+    if (!file.local.isDownloadingCompleted || file.local.path.isEmpty()) return null
+    Library.markDownloaded(t.key, true)
+    return file.local.path
+}

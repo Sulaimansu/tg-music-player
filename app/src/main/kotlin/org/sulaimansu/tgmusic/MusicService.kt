@@ -13,7 +13,6 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import dev.g000sha256.tdl.TdlResult
-import dev.g000sha256.tdl.dto.MessageAudio
 import kotlinx.coroutines.runBlocking
 import java.io.File
 import java.io.IOException
@@ -65,23 +64,20 @@ class TgResolver : ResolvingDataSource.Resolver {
         val chatId = seg.getOrNull(0)?.toLongOrNull()
         val messageId = seg.getOrNull(1)?.toLongOrNull()
         if (chatId == null || messageId == null) throw IOException("Bad track uri: ${dataSpec.uri}")
-        val fileId = runBlocking {
-            val m = Tdl.client.getMessage(chatId = chatId, messageId = messageId)
-            ((m as? TdlResult.Success)?.result?.content as? MessageAudio)?.audio?.audio?.id
-        } ?: throw IOException("Track message not found")
         val result = runBlocking {
-            Tdl.client.downloadFile(
-                fileId = fileId,
-                priority = 32,
-                offset = 0L,
-                limit = 0L,
-                synchronous = true,
-            )
-        }
+            val m = Tdl.client.getMessage(chatId = chatId, messageId = messageId)
+            val f = fileOf((m as? TdlResult.Success)?.result?.content) ?: return@runBlocking null
+            Tdl.client.downloadFile(fileId = f.id, priority = 32, offset = 0L, limit = 0L, synchronous = true)
+        } ?: throw IOException("Track message not found")
         if (result is TdlResult.Failure) throw IOException("Download failed: ${result.code} ${result.message}")
         val file = (result as TdlResult.Success).result
         if (!file.local.isDownloadingCompleted || file.local.path.isEmpty()) {
             throw IOException("File not downloaded")
+        }
+        val key = "$chatId:$messageId"
+        if (key !in Library.downloaded.value) {
+            Library.markDownloaded(key, true)
+            Tagger.readAsync(file.local.path, key)
         }
         return dataSpec.withUri(Uri.fromFile(File(file.local.path)))
     }
