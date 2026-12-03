@@ -791,6 +791,7 @@ fun MiniPlayer(vm: AppViewModel, np: NowPlaying, onOpen: () -> Unit) {
 @Composable
 fun FullPlayer(vm: AppViewModel, np: NowPlaying, onClose: () -> Unit) {
     var drag by remember { mutableStateOf<Float?>(null) }
+    var pendingSeek by remember { mutableStateOf<Float?>(null) }
     var showQueue by remember { mutableStateOf(false) }
     var showLyrics by remember { mutableStateOf(false) }
     val tracks by vm.tracks.collectAsState()
@@ -852,13 +853,20 @@ fun FullPlayer(vm: AppViewModel, np: NowPlaying, onClose: () -> Unit) {
             val dur = np.durationMs
             val frac = if (dur > 0) (np.positionMs.toFloat() / dur).coerceIn(0f, 1f) else 0f
             Slider(
-                value = drag ?: frac,
+                value = drag ?: pendingSeek ?: frac,
                 onValueChange = { drag = it },
-                onValueChangeFinished = { drag?.let { if (dur > 0) vm.seekTo((it * dur).toLong()) }; drag = null },
+                onValueChangeFinished = { drag?.let { if (dur > 0) { vm.seekTo((it * dur).toLong()); pendingSeek = it } }; drag = null },
                 enabled = dur > 0,
             )
+            LaunchedEffect(pendingSeek, frac) {
+                val p = pendingSeek
+                if (p != null) {
+                    if (kotlin.math.abs(frac - p) < 0.01f) pendingSeek = null
+                    else { kotlinx.coroutines.delay(1500); pendingSeek = null }
+                }
+            }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(fmt(((drag ?: frac) * dur).toLong()), style = MaterialTheme.typography.bodySmall)
+                Text(fmt(((drag ?: pendingSeek ?: frac) * dur).toLong()), style = MaterialTheme.typography.bodySmall)
                 Text(fmt(dur), style = MaterialTheme.typography.bodySmall)
             }
             Spacer(Modifier.height(12.dp))

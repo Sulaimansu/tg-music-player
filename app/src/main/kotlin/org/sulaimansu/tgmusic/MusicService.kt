@@ -29,7 +29,12 @@ class MusicService : MediaSessionService() {
         val appCtx = applicationContext
         val dataSourceFactory = androidx.media3.datasource.DataSource.Factory { TgDataSource(appCtx) }
         val player = ExoPlayer.Builder(this)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
+            .setMediaSourceFactory(
+                DefaultMediaSourceFactory(
+                    dataSourceFactory,
+                    androidx.media3.extractor.DefaultExtractorsFactory().setConstantBitrateSeekingEnabled(true),
+                ),
+            )
             .setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(C.USAGE_MEDIA)
@@ -72,6 +77,10 @@ class TgDataSource(private val ctx: android.content.Context) : androidx.media3.d
     private var path = ""
     private var opened = false
 
+    private companion object {
+        val metaCache = java.util.concurrent.ConcurrentHashMap<String, Triple<Int, Long, String>>()
+    }
+
     override fun open(dataSpec: DataSpec): Long {
         uri = dataSpec.uri
         if (dataSpec.uri.scheme != "tg") {
@@ -86,7 +95,13 @@ class TgDataSource(private val ctx: android.content.Context) : androidx.media3.d
         if (chatId == null || messageId == null) throw IOException("Bad track uri: ${dataSpec.uri}")
         key = "$chatId:$messageId"
         pos = dataSpec.position
-        runBlocking {
+        val meta = metaCache[key]
+        if (meta != null) {
+            // seek within a track already opened before: no message lookup, and no download restart
+            // when the wanted bytes are already on disk
+            fileId = meta.first; total = meta.second; path = meta.third
+            if (avail(pos) <= 0) startDownload(pos)
+        } else runBlocking {
             val m = (Tdl.client.getMessage(chatId = chatId, messageId = messageId) as? TdlResult.Success)?.result
             val f = fileOf(m?.content) ?: throw IOException("Track message not found")
             fileId = f.id
@@ -95,6 +110,7 @@ class TgDataSource(private val ctx: android.content.Context) : androidx.media3.d
             total = if (file.size > 0) file.size else file.expectedSize
             path = file.local.path
             if (file.local.isDownloadingCompleted) knownEnd = total
+            if (path.isNotEmpty()) metaCache[key] = Triple(fileId, total, path)
         }
         // wait for the file to exist and the first bytes to arrive
         waitFor { avail(pos) > 0 || (total > 0 && pos >= total) }
@@ -106,6 +122,10 @@ class TgDataSource(private val ctx: android.content.Context) : androidx.media3.d
         if (total <= 0) return C.LENGTH_UNSET.toLong()
         val rest = total - pos
         return if (dataSpec.length != C.LENGTH_UNSET.toLong()) minOf(dataSpec.length, rest) else rest
+    }
+
+    private fun startDownload(at: Long) {
+        runBlocking { Tdl.client.downloadFile(fileId = fileId, priority = 32, offset = at, limit = 0L, synchronous = false) }
     }
 
     private fun avail(at: Long): Long {
@@ -123,7 +143,7 @@ class TgDataSource(private val ctx: android.content.Context) : androidx.media3.d
         while (!cond()) {
             if (Thread.currentThread().isInterrupted) throw java.io.InterruptedIOException()
             if (System.currentTimeMillis() > limit) throw IOException("Download stalled")
-            try { Thread.sleep(120) } catch (_: InterruptedException) { throw java.io.InterruptedIOException() }
+            try { Thread.sleep(20) } catch (_: InterruptedException) { throw java.io.InterruptedIOException() }
         }
     }
 
@@ -131,8 +151,17 @@ class TgDataSource(private val ctx: android.content.Context) : androidx.media3.d
         delegate?.let { return it.read(buffer, offset, length) }
         if (length == 0) return 0
         if (total > 0 && pos >= total) return C.RESULT_END_OF_INPUT
-        var n = 0L
-        waitFor { n = avail(pos); n > 0 || (total > 0 && pos >= total) }
+        var n = avail(pos)
+        if (n <= 0L) {
+            // the download is not at this position (after a seek or a restart): point it here if it stays empty
+            val since = System.currentTimeMillis()
+            var restarted = false
+            waitFor {
+                n = avail(pos)
+                if (n <= 0L && !restarted && System.currentTimeMillis() - since > 700) { startDownload(pos); restarted = true }
+                n > 0 || (total > 0 && pos >= total)
+            }
+        }
         if (n <= 0) return C.RESULT_END_OF_INPUT
         var want = minOf(n, length.toLong())
         if (total > 0) want = minOf(want, total - pos)
