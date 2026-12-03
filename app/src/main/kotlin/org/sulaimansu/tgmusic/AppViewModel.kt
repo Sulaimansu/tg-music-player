@@ -443,6 +443,26 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     // ---- downloads / tags ----
     fun download(list: List<Track>) = Downloads.enqueue(getApplication(), list)
 
+    /** Sets or removes a heart reaction on the song's own Telegram message (the copy being acted on). */
+    fun toggleLike(t: Track) {
+        viewModelScope.launch {
+            val heart = dev.g000sha256.tdl.dto.ReactionTypeEmoji("\u2764\uFE0F")
+            val likedKeys = Dedupe.keysOf(t).filter { it in Library.liked.value }
+            if (likedKeys.isNotEmpty() || t.key in Library.liked.value) {
+                for (k in (likedKeys + t.key).distinct()) {
+                    val parts = k.split(":")
+                    val r = c.removeMessageReaction(chatId = parts[0].toLong(), messageId = parts[1].toLong(), reactionType = heart)
+                    if (r is TdlResult.Failure) { error.value = r.errorOrNull(); if (k == t.key) return@launch }
+                    Library.setLiked(k, false)
+                }
+            } else {
+                val r = c.addMessageReaction(chatId = t.chatId, messageId = t.messageId, reactionType = heart, isBig = false, updateRecentReactions = false)
+                if (r is TdlResult.Failure) error.value = "Could not like: " + (r.errorOrNull() ?: "reactions may be disabled in this chat")
+                else Library.setLiked(t.key, true)
+            }
+        }
+    }
+
     fun removeDownloads(list: List<Track>) {
         viewModelScope.launch { Downloads.deleteDownloads(list) }
     }

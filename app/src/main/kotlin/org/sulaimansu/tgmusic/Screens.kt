@@ -85,6 +85,8 @@ fun MainScaffold(vm: AppViewModel) {
     var full by remember { mutableStateOf(false) }
     val np by vm.nowPlaying.collectAsState()
     val bot by vm.botChat.collectAsState()
+    var storage by remember { mutableStateOf(false) }
+    BackHandler(enabled = storage && !full) { storage = false }
     BackHandler(enabled = full) { full = false }
     BackHandler(enabled = bot != null && !full) { vm.closeBot() }
     Box(Modifier.fillMaxSize()) {
@@ -112,9 +114,10 @@ fun MainScaffold(vm: AppViewModel) {
                     when (t) {
                         0 -> LibraryScreen(vm) { tab = 1 }
                         1 -> SourcesScreen(vm)
-                        else -> SettingsScreen(vm)
+                        else -> SettingsScreen(vm) { storage = true }
                     }
                 }
+                if (storage) StorageScreen(vm) { storage = false }
                 if (bot != null) BotScreen(vm, bot!!)
             }
         }
@@ -257,16 +260,19 @@ fun LibraryScreen(vm: AppViewModel, openSources: () -> Unit) {
     val scope = rememberCoroutineScope()
     var mode by rememberSaveable { mutableStateOf("songs") }
     var query by rememberSaveable { mutableStateOf("") }
+    var likedOnly by rememberSaveable { mutableStateOf(false) }
+    val likedNow by Library.liked.collectAsState()
     var drill by rememberSaveable { mutableStateOf<String?>(null) }
     var sortMenu by remember { mutableStateOf(false) }
     BackHandler(enabled = drill != null) { drill = null }
 
     val base by vm.libraryBase.collectAsState()
     val hiddenNow by Library.hidden.collectAsState()
-    val filtered = remember(base, query, hiddenNow) {
+    val filtered = remember(base, query, hiddenNow, likedOnly, likedNow) {
         val q = query.trim().lowercase()
         // hidden songs drop out right away; the background rebuild catches up afterwards
-        val visible = if (hiddenNow.isEmpty()) base else base.filter { it.key !in hiddenNow }
+        val v0 = if (hiddenNow.isEmpty()) base else base.filter { it.key !in hiddenNow }
+        val visible = if (likedOnly) v0.filter { Dedupe.isLiked(it, likedNow) } else v0
         if (q.isEmpty()) visible else visible.filter {
             it.title.lowercase().contains(q) || it.artist.lowercase().contains(q) ||
                 it.chatTitle.lowercase().contains(q) || it.album.lowercase().contains(q)
@@ -314,6 +320,8 @@ fun LibraryScreen(vm: AppViewModel, openSources: () -> Unit) {
                     FilterChip(selected = mode == k, onClick = { mode = k }, label = { Text(tr(l)) })
                 }
                 FilterChip(selected = offline, onClick = { Settings.setOffline(!offline) }, label = { Text(tr("Downloaded only")) })
+                Spacer(Modifier.width(8.dp))
+                FilterChip(selected = likedOnly, onClick = { likedOnly = !likedOnly }, label = { Text(tr("Liked")) })
             }
         }
         if (syncing != null) {
@@ -434,6 +442,7 @@ private fun sortLabel(s: String) = when (s) {
 private fun TrackList(vm: AppViewModel, list: List<Track>) {
     val np by vm.nowPlaying.collectAsState()
     val downloaded by Library.downloaded.collectAsState()
+    val likedSet by Library.liked.collectAsState()
     LazyColumn(Modifier.fillMaxSize()) {
         items(list.size, key = { list[it].key }) { i ->
             val t = list[i]
@@ -468,6 +477,7 @@ private fun TrackList(vm: AppViewModel, list: List<Track>) {
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
+                if (Dedupe.isLiked(t, likedSet)) Icon(Ic.Heart, "Liked", Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
                 if (isDown) Icon(Ic.Check, "Downloaded", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
                 if (t.durationSec > 0) Text("  " + fmt(t.durationSec * 1000L), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Box {
@@ -477,6 +487,10 @@ private fun TrackList(vm: AppViewModel, list: List<Track>) {
                         DropdownMenuItem(text = { Text(tr("Add to queue")) }, onClick = { vm.addToQueue(t); menu = false })
                         if (isDown) DropdownMenuItem(text = { Text(tr("Remove download")) }, onClick = { vm.removeDownloads(listOf(t)); menu = false })
                         else DropdownMenuItem(text = { Text(tr("Download")) }, onClick = { vm.download(listOf(t)); menu = false })
+                        DropdownMenuItem(
+                            text = { Text(tr(if (Dedupe.isLiked(t, likedSet)) "Unlike" else "Like")) },
+                            onClick = { vm.toggleLike(t); menu = false },
+                        )
                         DropdownMenuItem(text = { Text(tr("Hide song")) }, onClick = { Library.hide(Dedupe.keysOf(t)); menu = false })
                     }
                 }
@@ -571,7 +585,7 @@ fun SourcesScreen(vm: AppViewModel) {
 // ---------- settings ----------
 
 @Composable
-fun SettingsScreen(vm: AppViewModel) {
+fun SettingsScreen(vm: AppViewModel, openStorage: () -> Unit) {
     val theme by Settings.themeMode.collectAsState()
     val dynamic by Settings.dynamicColor.collectAsState()
     val amoled by Settings.amoled.collectAsState()
@@ -583,6 +597,7 @@ fun SettingsScreen(vm: AppViewModel) {
     val checkUpd by Settings.checkUpdates.collectAsState()
     val hideDup by Settings.hideDuplicates.collectAsState()
     val online by Settings.onlineLookups.collectAsState()
+    val saveDev by Settings.saveToDevice.collectAsState()
     val lang by Settings.language.collectAsState()
     val fontSel by Settings.font.collectAsState()
     val fscale by Settings.fontScale.collectAsState()
@@ -667,6 +682,10 @@ fun SettingsScreen(vm: AppViewModel) {
         }
 
         SectionTitle("Offline")
+        SwitchRow("Also save to Downloads", "Songs you download are also copied to Downloads/TG Music, so other apps can see them. This uses extra storage.", saveDev, true) { Settings.setSaveToDevice(it) }
+        Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = openStorage) { Text(tr("Manage storage")) }
+        }
         SwitchRow("Offline mode", "Only show tracks stored on this device", offline, true) { Settings.setOffline(it) }
         SwitchRow("Download on Wi-Fi only", "Explicit downloads wait for an unmetered network", wifiOnly, true) { Settings.setWifiOnly(it) }
         Text(
@@ -783,6 +802,14 @@ fun FullPlayer(vm: AppViewModel, np: NowPlaying, onClose: () -> Unit) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onClose) { Icon(Ic.Down, "Close") }
                 Spacer(Modifier.weight(1f))
+                val likedP by Library.liked.collectAsState()
+                val cur = remember(np.key, tracks) { tracks.firstOrNull { it.key == np.key } }
+                if (cur != null) {
+                    val isL = Dedupe.isLiked(cur, likedP)
+                    IconButton(onClick = { vm.toggleLike(cur) }) {
+                        Icon(if (isL) Ic.Heart else Ic.HeartOutline, "Like", tint = if (isL) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
+                    }
+                }
                 TextButton(onClick = { showLyrics = !showLyrics; showQueue = false }) {
                     Text(tr("Lyrics"), color = if (showLyrics) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
                 }
@@ -904,6 +931,79 @@ fun LyricsView(vm: AppViewModel, np: NowPlaying, modifier: Modifier) {
                     }
                 } else {
                     Text(l.plain, Modifier.fillMaxSize().verticalScroll(rememberScrollState()), style = MaterialTheme.typography.bodyLarge)
+                }
+            }
+        }
+    }
+}
+
+
+// ---------- storage ----------
+
+@Composable
+fun StorageScreen(vm: AppViewModel, onBack: () -> Unit) {
+    val base by vm.libraryBase.collectAsState()
+    val downloaded by Library.downloaded.collectAsState()
+    val saved by Library.saved.collectAsState()
+    val note by Export.note.collectAsState()
+    var filter by rememberSaveable { mutableStateOf("all") }
+    var sel by remember { mutableStateOf(setOf<String>()) }
+    val list = remember(base, filter, downloaded, saved) {
+        when (filter) {
+            "cached" -> base.filter { it.key in downloaded }
+            "saved" -> base.filter { it.key in saved }
+            else -> base
+        }
+    }
+    val chosen = remember(list, sel) { list.filter { it.key in sel } }
+    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+        Column(Modifier.fillMaxSize()) {
+            Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 12.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onBack) { Icon(Ic.Back, "Back") }
+                Text(tr("Storage"), style = MaterialTheme.typography.titleLarge)
+            }
+            Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("all" to "All", "cached" to "Cached", "saved" to "Saved").forEach { (k, l) ->
+                    FilterChip(selected = filter == k, onClick = { filter = k }, label = { Text(tr(l)) })
+                }
+            }
+            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                androidx.compose.material3.Checkbox(
+                    checked = list.isNotEmpty() && chosen.size == list.size,
+                    onCheckedChange = { sel = if (it) list.map { t -> t.key }.toSet() else emptySet() },
+                )
+                Text(tr("Select all"), Modifier.weight(1f))
+                Text(tr("${chosen.size} selected") + "  \u2022  " + mb(chosen.sumOf { it.size }), style = MaterialTheme.typography.bodySmall)
+            }
+            Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(enabled = chosen.isNotEmpty(), onClick = { Export.saveAll(chosen) }) { Text(tr("Save to Downloads")) }
+                OutlinedButton(enabled = chosen.any { it.key in downloaded }, onClick = { vm.removeDownloads(chosen); sel = emptySet() }) { Text(tr("Delete from cache")) }
+            }
+            Text(
+                tr("Saved songs are copies in Downloads/TG Music and use extra storage. Deleting from cache keeps those copies."),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+            )
+            if (note != null) Text(tr(note ?: ""), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp))
+            LazyColumn(Modifier.fillMaxSize()) {
+                items(list.size, key = { list[it].key }) { i ->
+                    val t = list[i]
+                    Row(
+                        Modifier.fillMaxWidth().clickable { sel = if (t.key in sel) sel - t.key else sel + t.key }.padding(horizontal = 12.dp, vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        androidx.compose.material3.Checkbox(checked = t.key in sel, onCheckedChange = { sel = if (it) sel + t.key else sel - t.key })
+                        Column(Modifier.weight(1f)) {
+                            Text(t.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            val st = listOfNotNull(
+                                mb(t.size).takeIf { t.size > 0 },
+                                tr("Cached").takeIf { t.key in downloaded },
+                                tr("Saved").takeIf { t.key in saved },
+                            ).joinToString("  \u2022  ")
+                            Text(st, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
                 }
             }
         }

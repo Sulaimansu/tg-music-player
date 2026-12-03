@@ -22,6 +22,7 @@ object Settings {
     val wifiOnly = MutableStateFlow(true) // explicit downloads only on unmetered networks
     val checkUpdates = MutableStateFlow(true)
     val hideDuplicates = MutableStateFlow(true)
+    val saveToDevice = MutableStateFlow(false) // also copy downloads to Downloads/TG Music
     val language = MutableStateFlow("system") // system, en, ar
     val font = MutableStateFlow("system") // system, cairo, tajawal
     val fontScale = MutableStateFlow("normal") // small, normal, large, xl
@@ -39,6 +40,7 @@ object Settings {
         wifiOnly.value = sp.getBoolean("wifionly", true)
         checkUpdates.value = sp.getBoolean("checkupd", true)
         hideDuplicates.value = sp.getBoolean("hidedup", true)
+        saveToDevice.value = sp.getBoolean("savedev", false)
         language.value = sp.getString("lang", "system") ?: "system"
         Lang.code = language.value
         font.value = sp.getString("font", "system") ?: "system"
@@ -54,6 +56,7 @@ object Settings {
     fun setLanguage(v: String) { language.value = v; Lang.code = v; sp.edit().putString("lang", v).apply() }
     fun setFont(v: String) { font.value = v; sp.edit().putString("font", v).apply() }
     fun setFontScale(v: String) { fontScale.value = v; sp.edit().putString("fscale", v).apply() }
+    fun setSaveToDevice(v: Boolean) { saveToDevice.value = v; sp.edit().putBoolean("savedev", v).apply() }
     fun setSort(v: String) { sortOrder.value = v; sp.edit().putString("sort", v).apply() }
     fun setAutoSync(v: Boolean) { autoSync.value = v; sp.edit().putBoolean("autosync", v).apply() }
     fun setMinDuration(v: Int) { minDuration.value = v; sp.edit().putInt("mindur", v).apply() }
@@ -80,6 +83,20 @@ object Library {
         for (k in hidden.value) a.put(k)
         File(dir, "hidden.json").writeText(a.toString())
     }
+
+    /** Keys of songs liked with a Telegram heart reaction. */
+    val liked = MutableStateFlow<Set<String>>(emptySet())
+    /** Keys of songs copied to the public Downloads folder. */
+    val saved = MutableStateFlow<Set<String>>(emptySet())
+
+    @Synchronized
+    fun saveSet(name: String, s: Set<String>) {
+        val a = JSONArray()
+        for (k in s) a.put(k)
+        File(dir, name).writeText(a.toString())
+    }
+    fun setLiked(key: String, yes: Boolean) { liked.update { if (yes) it + key else it - key }; val s = liked.value; Thread { saveSet("liked.json", s) }.start() }
+    fun markSaved(key: String) { saved.update { it + key }; val s = saved.value; Thread { saveSet("saved.json", s) }.start() }
 
     fun hide(keys: Collection<String>) { hidden.update { it + keys }; Thread { saveHidden() }.start() }
     fun unhide(keys: Collection<String>) { hidden.update { it - keys.toSet() }; Thread { saveHidden() }.start() }
@@ -115,6 +132,13 @@ object Library {
                         o.optInt("f", 0), o.optLong("sz", 0L), o.optInt("cv", 0),
                         o.optString("al", ""), o.optString("gn", ""), o.optInt("yr", 0),
                     )
+                }
+            }
+            for ((fn, flow) in listOf("liked.json" to liked, "saved.json" to saved)) {
+                val f = File(dir, fn)
+                if (f.exists()) {
+                    val a = JSONArray(f.readText())
+                    flow.value = (0 until a.length()).map { a.getString(it) }.toSet()
                 }
             }
             val hf = File(dir, "hidden.json")
@@ -165,6 +189,7 @@ object Library {
 
     fun markDownloaded(key: String, yes: Boolean) {
         downloaded.update { if (yes) it + key else it - key }
+        if (yes) Export.onDownloaded(key)
     }
 
     fun updateTrack(key: String, f: (Track) -> Track) {

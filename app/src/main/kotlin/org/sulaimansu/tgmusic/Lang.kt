@@ -90,7 +90,14 @@ private val ar: Map<String, String> = mapOf(
     "Checking..." to "جارٍ التحقق...",
     "Allow installs from this app, then tap Update again" to "اسمح بالتثبيت من هذا التطبيق ثم اضغط تحديث مجدداً",
     "Unknown artist" to "فنان غير معروف", "Unknown album" to "ألبوم غير معروف", "Unknown genre" to "نوع غير معروف",
-    "synced" to "تمت المزامنة", "Language" to "اللغة", "Font" to "الخط", "Font size" to "حجم الخط",
+    "synced" to "تمت المزامنة", "Language" to "اللغة", "Liked" to "المعجبة", "Like" to "إعجاب", "Unlike" to "إزالة الإعجاب",
+    "Storage" to "التخزين", "Manage storage" to "إدارة التخزين", "Save to Downloads" to "حفظ في التنزيلات",
+    "Delete from cache" to "حذف من الذاكرة المؤقتة", "Cached" to "مؤقتاً", "Saved" to "محفوظة", "All" to "الكل", "Select all" to "تحديد الكل",
+    "Also save to Downloads" to "حفظ في التنزيلات أيضاً",
+    "Songs you download are also copied to Downloads/TG Music, so other apps can see them. This uses extra storage." to
+        "الأغاني التي تحمّلها تُنسخ أيضاً إلى Downloads/TG Music لتظهر في التطبيقات الأخرى. هذا يستهلك مساحة إضافية.",
+    "Saved songs are copies in Downloads/TG Music and use extra storage. Deleting from cache keeps those copies." to
+        "الأغاني المحفوظة نسخ في Downloads/TG Music وتستهلك مساحة إضافية. الحذف من الذاكرة المؤقتة يُبقي هذه النسخ.", "Font" to "الخط", "Font size" to "حجم الخط",
     "Small" to "صغير", "Normal" to "عادي", "Large" to "كبير", "Extra large" to "كبير جداً",
     "Roboto" to "Roboto", "Open source: github.com/Sulaimansu/tg-music-player" to "مفتوح المصدر: github.com/Sulaimansu/tg-music-player",
 )
@@ -114,6 +121,8 @@ private val rules: List<Pair<Regex, String>> = listOf(
     Regex("^Update check failed: (.+)$") to "فشل التحقق من التحديث: \$1",
     Regex("^Download failed: (.+)$") to "فشل التحميل: \$1",
     Regex("^Read tags of (\\d+) downloaded tracks$") to "تمت قراءة وسوم \$1 أغنية محمّلة",
+    Regex("^Saving (\\d+)/(\\d+)$") to "جارٍ الحفظ \$1/\$2",
+    Regex("^Saved (\\d+) of (\\d+)(.*)$") to "تم حفظ \$1 من \$2\$3",
     Regex("^Player: (.+)$") to "المشغّل: \$1",
 )
 

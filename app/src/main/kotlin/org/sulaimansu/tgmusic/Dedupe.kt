@@ -74,5 +74,8 @@ object Dedupe {
     fun sourcesOf(t: Track): List<String> =
         members[t.key]?.map { it.chatTitle }?.filter { it.isNotBlank() }?.distinct() ?: emptyList()
 
+    fun isLiked(t: Track, liked: Set<String>): Boolean =
+        t.key in liked || (members[t.key]?.any { it.key in liked } ?: false)
+
     fun keysOf(t: Track): List<String> = members[t.key]?.map { it.key } ?: listOf(t.key)
 }
