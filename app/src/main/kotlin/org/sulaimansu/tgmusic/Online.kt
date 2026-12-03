@@ -122,6 +122,39 @@ object Online {
         return ""
     }
 
+    /** Front cover (500 px) from the Cover Art Archive for the MusicBrainz match of this song, or null. */
+    fun lookupCoverArt(title: String, artist: String): ByteArray? {
+        val a = lucene(artist)
+        val q = "recording:\"${lucene(title)}\"" + if (a.isNotEmpty()) " AND artist:\"$a\"" else ""
+        val body = http("https://musicbrainz.org/ws/2/recording?query=${enc(q)}&fmt=json&limit=3", 1100) ?: return null
+        val recs = JSONObject(body).optJSONArray("recordings") ?: return null
+        for (i in 0 until recs.length()) {
+            val r = recs.getJSONObject(i)
+            if (r.optInt("score", 0) < 90) continue
+            val rels = r.optJSONArray("releases") ?: continue
+            for (j in 0 until minOf(rels.length(), 3)) {
+                val id = rels.getJSONObject(j).optString("id")
+                if (id.isEmpty()) continue
+                bytes("https://coverartarchive.org/release/$id/front-500")?.let { return it }
+            }
+        }
+        return null
+    }
+
+    private fun bytes(url: String): ByteArray? {
+        val c = URL(url).openConnection() as HttpURLConnection
+        try {
+            c.setRequestProperty("User-Agent", ua)
+            c.connectTimeout = 15000
+            c.readTimeout = 20000
+            c.instanceFollowRedirects = true
+            if (c.responseCode !in 200..299) return null
+            return c.inputStream.readBytes()
+        } finally {
+            c.disconnect()
+        }
+    }
+
     private fun lyricsFile(key: String): File {
         val h = MessageDigest.getInstance("SHA-1").digest(key.toByteArray()).joinToString("") { "%02x".format(it) }
         return File(File(dir, "lyrics").also { it.mkdirs() }, "$h.json")

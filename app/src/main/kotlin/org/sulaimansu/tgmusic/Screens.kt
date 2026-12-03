@@ -153,8 +153,8 @@ fun SourceAvatar(vm: AppViewModel, fileId: Int, label: String, size: Int = 48) {
 
 /** Cover art (Telegram album thumbnail) with a letter fallback. */
 @Composable
-fun Cover(vm: AppViewModel, fileId: Int, label: String, size: Int = 48, radius: Int = 12) {
-    val bmp by produceState<ImageBitmap?>(null, fileId) { value = vm.avatar(fileId) }
+fun Cover(vm: AppViewModel, fileId: Int, label: String, size: Int = 48, radius: Int = 12, key: String? = null) {
+    val bmp by produceState<ImageBitmap?>(null, fileId, key) { value = (key?.let { vm.cachedCover(it) }) ?: vm.avatar(fileId) }
     val m = Modifier.size(size.dp).clip(RoundedCornerShape(radius.dp))
     val b = bmp
     if (b != null) {
@@ -455,7 +455,7 @@ private fun TrackList(vm: AppViewModel, list: List<Track>) {
                     .padding(start = 16.dp, top = 6.dp, bottom = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Cover(vm, t.coverFileId, t.title, 46)
+                Cover(vm, t.coverFileId, t.title, 46, key = t.key)
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
                     Text(
@@ -835,7 +835,12 @@ fun FullPlayer(vm: AppViewModel, np: NowPlaying, onClose: () -> Unit) {
                 }
             } else {
                 Spacer(Modifier.weight(1f))
-                Cover(vm, cover, np.title, 280, 28)
+                val curT = remember(np.key, tracks) { tracks.firstOrNull { it.key == np.key } }
+                val isDownNow = np.key in Library.downloaded.collectAsState().value
+                val bigBmp by produceState<ImageBitmap?>(null, np.key, isDownNow) { value = curT?.let { vm.bigCover(it) } }
+                val bb = bigBmp
+                if (bb != null) Image(bb, null, modifier = Modifier.size(280.dp).clip(RoundedCornerShape(28.dp)), contentScale = ContentScale.Crop)
+                else Cover(vm, cover, np.title, 280, 28)
                 Spacer(Modifier.height(28.dp))
                 Text(np.title, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(np.artist, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)

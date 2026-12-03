@@ -274,6 +274,67 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    // ---- high-resolution covers ----
+    private val coverDir by lazy { java.io.File(getApplication<Application>().filesDir, "covers").also { it.mkdirs() } }
+    private fun coverFile(key: String, kind: String) = java.io.File(coverDir, key.replace(':', '_') + "_$kind.jpg")
+    private val bigCache = LruCache<String, ImageBitmap>(6)
+    private val listCovers = LruCache<String, ImageBitmap>(150)
+
+    private fun decodeSampled(f: java.io.File, maxPx: Int): ImageBitmap? {
+        val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(f.path, o)
+        var s = 1
+        while (o.outWidth / (s * 2) >= maxPx && o.outHeight / (s * 2) >= maxPx) s *= 2
+        return BitmapFactory.decodeFile(f.path, BitmapFactory.Options().apply { inSampleSize = s })?.asImageBitmap()
+    }
+
+    /** Cover already stored on disk for list rows (never touches the network). */
+    suspend fun cachedCover(key: String): ImageBitmap? {
+        listCovers.get(key)?.let { return it }
+        return withContext(Dispatchers.IO) {
+            val f = listOf("emb", "ext").map { coverFile(key, it) }.firstOrNull { it.exists() } ?: return@withContext null
+            decodeSampled(f, 160)?.also { listCovers.put(key, it) }
+        }
+    }
+
+    /**
+     * Best cover for the player: art embedded in the downloaded audio file, else the larger external
+     * album cover Telegram provides, else (when online lookups are on) Cover Art Archive. Null if nothing
+     * better than the list thumbnail exists.
+     */
+    suspend fun bigCover(t: Track): ImageBitmap? {
+        bigCache.get(t.key)?.let { return it }
+        return withContext(Dispatchers.IO) {
+            val emb = coverFile(t.key, "emb")
+            val ext = coverFile(t.key, "ext")
+            val msg = (c.getMessage(chatId = t.chatId, messageId = t.messageId) as? TdlResult.Success)?.result
+            if (!emb.exists() && t.key in Library.downloaded.value) {
+                val path = fileOf(msg?.content)?.local?.path.orEmpty()
+                if (path.isNotEmpty()) runCatching {
+                    val r = android.media.MediaMetadataRetriever()
+                    try {
+                        r.setDataSource(path)
+                        r.embeddedPicture?.let { emb.writeBytes(it) }
+                    } finally { r.release() }
+                }
+            }
+            if (!emb.exists() && !ext.exists()) {
+                val audio = (msg?.content as? dev.g000sha256.tdl.dto.MessageAudio)?.audio
+                val best = audio?.externalAlbumCovers?.maxByOrNull { it.width }
+                if (best != null) runCatching {
+                    val p = (c.downloadFile(fileId = best.file.id, priority = 2, offset = 0L, limit = 0L, synchronous = true) as? TdlResult.Success)
+                        ?.result?.local?.path.orEmpty()
+                    if (p.isNotEmpty()) java.io.File(p).copyTo(ext, overwrite = true)
+                }
+            }
+            if (!emb.exists() && !ext.exists() && Settings.onlineLookups.value) {
+                runCatching { Online.lookupCoverArt(t.title, t.artist)?.let { ext.writeBytes(it) } }
+            }
+            val f = listOf(emb, ext).firstOrNull { it.exists() } ?: return@withContext null
+            decodeSampled(f, 1200)?.also { bigCache.put(t.key, it) }
+        }
+    }
+
     suspend fun avatar(fileId: Int): ImageBitmap? {
         if (fileId == 0) return null
         avatars.get(fileId)?.let { return it }
