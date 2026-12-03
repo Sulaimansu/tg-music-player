@@ -50,6 +50,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -382,7 +383,9 @@ fun LibraryScreen(vm: AppViewModel, openSources: () -> Unit) {
         ) {
             if (drill != null) IconButton(onClick = { drill = null }) { Icon(Ic.Back, "Back") }
             Text(
-                tr(drill?.let { d -> groups.firstOrNull { it.key == d }?.label ?: d } ?: "Library"),
+                tr(drill?.let { d -> groups.firstOrNull { it.key == d }?.label ?: d } ?: when (mode) {
+                    "artists" -> "Artists"; "albums" -> "Albums"; "genres" -> "Genres"; "sources" -> "Sources"; "time" -> "Timeline"; else -> "Songs"
+                }),
                 style = MaterialTheme.typography.titleLarge,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -390,6 +393,11 @@ fun LibraryScreen(vm: AppViewModel, openSources: () -> Unit) {
             )
             IconButton(onClick = { expanded = !expanded; if (!expanded) query = "" }) { Icon(if (expanded) Ic.Close else Ic.Search, "Search") }
             IconButton(onClick = { vm.sync(full = false) }) { Icon(Ic.Refresh, "Sync") }
+        }
+        if (drill == null) Row(Modifier.fillMaxWidth().padding(bottom = 2.dp), horizontalArrangement = Arrangement.Center) {
+            listOf("songs", "artists", "albums", "genres", "sources", "time").forEach { m ->
+                Box(Modifier.padding(horizontal = 3.dp).size(if (m == mode) 7.dp else 5.dp).clip(CircleShape).background(if (m == mode) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant))
+            }
         }
         update?.let { u ->
             Surface(
@@ -437,7 +445,24 @@ fun LibraryScreen(vm: AppViewModel, openSources: () -> Unit) {
             error?.let { android.widget.Toast.makeText(ctx, tr(it), android.widget.Toast.LENGTH_SHORT).show(); vm.error.value = null }
         }
 
-        Box(Modifier.weight(1f)) {
+        val modes = listOf("songs", "artists", "albums", "genres", "sources", "time")
+        val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
+        var swipeDx by remember { mutableStateOf(0f) }
+        Box(Modifier.weight(1f).pointerInput(drill, mode, rtl) {
+            detectHorizontalDragGestures(
+                onDragStart = { swipeDx = 0f },
+                onDragEnd = {
+                    if (drill == null && kotlin.math.abs(swipeDx) > 140f) {
+                        val forward = if (rtl) swipeDx > 0 else swipeDx < 0
+                        val ix = modes.indexOf(mode)
+                        val nx = (if (forward) ix + 1 else ix - 1).coerceIn(0, modes.lastIndex)
+                        mode = modes[nx]
+                    }
+                    swipeDx = 0f
+                },
+                onDragCancel = { swipeDx = 0f },
+            ) { _, d -> swipeDx += d }
+        }) {
             when {
                 sources.isEmpty() -> Center {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(32.dp)) {
@@ -963,7 +988,6 @@ fun FullPlayer(vm: AppViewModel, np: NowPlaying, onClose: () -> Unit) {
                 tries++
             }
         }
-        val bb = bigBmp
     val bb = bigBmp
     val blurBg = remember(bb) {
         bb?.let {
