@@ -364,6 +364,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Deletes covers that were fetched (Telegram external or online) so they are looked up again; embedded art stays. */
+    fun clearFetchedCovers() {
+        viewModelScope.launch(Dispatchers.IO) {
+            coverDir.listFiles()?.forEach { f ->
+                val n = f.name
+                if (n.endsWith("_ext.jpg") || n.endsWith("_onl.jpg") || (n.startsWith("n_") && !n.endsWith("_e.jpg"))) f.delete()
+            }
+            bigCache.evictAll(); listCovers.evictAll()
+        }
+    }
+
     fun hasEmbedded(key: String) = coverFile(key, "emb").exists()
 
     /** Cover picture from the audio file itself: from the first bytes while streaming (ID3v2/FLAC), or from the whole file. */
