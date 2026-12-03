@@ -6,8 +6,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.unit.dp
 
-private fun icon(name: String, path: String): ImageVector =
-    ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f)
+private fun icon(name: String, path: String, mirror: Boolean = false): ImageVector =
+    ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f, autoMirror = mirror)
         .addPath(PathParser().parsePathString(path).toNodes(), fill = SolidColor(Color.Black))
         .build()
 
@@ -54,7 +54,7 @@ object Ic {
             "M 17.65 6.35A 7.958 7.958 0 0 0 12 4c -4.42 0 -7.99 3.58 -7.99 8s 3.57 8 7.99 8c 3.73 0 6.84 -2.55 7.73 -6h -2.08A 5.99 5.99 0 0 1 12 18c -3.31 0 -6 -2.69 -6 -6s 2.69 -6 6 -6c 1.66 0 3.14 .69 4.22 1.78L 13 11h 7V 4l -2.35 2.35z",
         )
     }
-    val Back by lazy { icon("back", "M 20 11H 7.83l 5.59 -5.59L 12 4l -8 8 8 8 1.41 -1.41L 7.83 13H 20v -2z") }
+    val Back by lazy { icon("back", "M 20 11H 7.83l 5.59 -5.59L 12 4l -8 8 8 8 1.41 -1.41L 7.83 13H 20v -2z", true) }
     val Down by lazy { icon("down", "M 7.41 8.59L 12 13.17l 4.59 -4.58L 18 10l -6 6 -6 -6 1.41 -1.41z") }
     val Check by lazy { icon("check", "M 9 16.17L 4.83 12l -1.42 1.41L 9 19 21 7l -1.41 -1.41z") }
     val Download by lazy { icon("download", "M 19 9h -4V 3H 9v 6H 5l 7 7 7 -7zM 5 18v 2h 14v -2H 5z") }

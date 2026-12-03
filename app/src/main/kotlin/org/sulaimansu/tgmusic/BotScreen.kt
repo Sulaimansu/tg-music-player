@@ -56,12 +56,12 @@ fun BotScreen(vm: AppViewModel, chat: ChatItem) {
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
                     Text(chat.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text("Add as source", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(tr("Add as source"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Switch(checked = sources.any { it.id == chat.id }, onCheckedChange = { vm.toggleSource(chat) })
             }
             if (note != null) {
-                Text(note ?: "", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp))
+                Text(tr(note ?: ""), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp))
             }
             LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 8.dp), reverseLayout = true) {
                 items(msgs, key = { it.id }) { m ->
@@ -72,18 +72,18 @@ fun BotScreen(vm: AppViewModel, chat: ChatItem) {
                                 RoundedCornerShape(16.dp),
                             ).padding(10.dp),
                         ) {
-                            val tr = m.track
-                            if (tr != null) {
+                            val trk = m.track
+                            if (trk != null) {
                                 Row(
-                                    Modifier.clickable { vm.playQueue(audio, audio.indexOfFirst { it.key == tr.key }) },
+                                    Modifier.clickable { vm.playQueue(audio, audio.indexOfFirst { it.key == trk.key }) },
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    Cover(vm, tr.coverFileId, tr.title, 40, 10)
+                                    Cover(vm, trk.coverFileId, trk.title, 40, 10)
                                     Spacer(Modifier.width(10.dp))
                                     Column {
-                                        Text(tr.title, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                        Text(trk.title, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                         Text(
-                                            listOf(tr.artist, if (tr.durationSec > 0) fmt(tr.durationSec * 1000L) else "").filter { it.isNotBlank() }.joinToString("  \u2022  "),
+                                            listOf(trk.artist, if (trk.durationSec > 0) fmt(trk.durationSec * 1000L) else "").filter { it.isNotBlank() }.joinToString("  \u2022  "),
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
@@ -111,7 +111,7 @@ fun BotScreen(vm: AppViewModel, chat: ChatItem) {
                 OutlinedTextField(
                     value = text,
                     onValueChange = { text = it },
-                    placeholder = { Text("Message") },
+                    placeholder = { Text(tr("Message")) },
                     shape = RoundedCornerShape(24.dp),
                     modifier = Modifier.weight(1f),
                     maxLines = 3,

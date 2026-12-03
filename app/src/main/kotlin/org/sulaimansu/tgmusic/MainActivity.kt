@@ -75,7 +75,7 @@ private fun Root(vm: AppViewModel) {
             vm, "2FA password", "Confirm", KeyboardType.Password, true, error,
         ) { vm.submitPassword(it) }
         is AuthorizationStateReady -> MainScaffold(vm)
-        else -> Center { Text("Waiting for Telegram...  (${auth?.javaClass?.simpleName})") }
+        else -> Center { Text(tr("Waiting for Telegram...") + "  (${auth?.javaClass?.simpleName})") }
     }
 }
 
@@ -102,13 +102,13 @@ private fun AuthField(
     ) {
         if (BuildConfig.TG_API_ID == 0 || BuildConfig.TG_API_HASH.isEmpty()) {
             Text(
-                "This build has no Telegram api_id/api_hash. Set TG_API_ID and TG_API_HASH and rebuild.",
+                tr("This build has no Telegram api_id/api_hash. Set TG_API_ID and TG_API_HASH and rebuild."),
                 color = MaterialTheme.colorScheme.error,
             )
         }
-        Text("TG Music", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.primary)
+        Text(tr("TG Music"), style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.primary)
         Text(
-            "Unofficial app that uses the Telegram API. Not made or endorsed by Telegram.",
+            tr("Unofficial app that uses the Telegram API. Not made or endorsed by Telegram."),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(top = 4.dp),
@@ -116,17 +116,17 @@ private fun AuthField(
         OutlinedTextField(
             value = text,
             onValueChange = { text = it },
-            label = { Text(label) },
+            label = { Text(tr(label)) },
             singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = keyboard),
             visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
             modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
         )
-        if (error != null) Text(error, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 8.dp))
+        if (error != null) Text(tr(error), color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 8.dp))
         Button(
             onClick = { onSubmit(text) },
             enabled = !busy && text.isNotBlank(),
             modifier = Modifier.padding(top = 16.dp),
-        ) { Text(if (busy) "..." else button) }
+        ) { Text(if (busy) "..." else tr(button)) }
     }
 }

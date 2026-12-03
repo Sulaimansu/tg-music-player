@@ -1,0 +1,128 @@
+package org.sulaimansu.tgmusic
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import java.util.Locale
+
+/** In-app language: "system", "en" or "ar". Read inside composition so screens refresh on change. */
+object Lang {
+    var code by mutableStateOf("system")
+
+    fun isArabic(): Boolean = when (code) {
+        "ar" -> true
+        "en" -> false
+        else -> Locale.getDefault().language == "ar"
+    }
+}
+
+private val ar: Map<String, String> = mapOf(
+    "Library" to "المكتبة", "Sources" to "المصادر", "Settings" to "الإعدادات",
+    "Songs" to "الأغاني", "Artists" to "الفنانون", "Albums" to "الألبومات", "Genres" to "الأنواع", "Timeline" to "الخط الزمني",
+    "Downloaded only" to "المحمّلة فقط",
+    "No sources yet" to "لا توجد مصادر بعد",
+    "Pick channels, groups, bots or people to build your library." to "اختر قنوات أو مجموعات أو بوتات أو أشخاصاً لبناء مكتبتك.",
+    "Choose sources" to "اختيار المصادر",
+    "Collecting tracks..." to "جارٍ جمع الأغاني...",
+    "Nothing downloaded yet" to "لا شيء محمّل بعد",
+    "No tracks found" to "لم يتم العثور على أغانٍ",
+    "Download all" to "تحميل الكل", "Cancel" to "إلغاء",
+    "Oldest first" to "الأقدم أولاً", "Newest first" to "الأحدث أولاً",
+    "Title A-Z" to "العنوان أ-ي", "Artist A-Z" to "الفنان أ-ي",
+    "Play next" to "تشغيل التالي", "Add to queue" to "إضافة إلى القائمة",
+    "Remove download" to "حذف التحميل", "Download" to "تحميل", "Hide song" to "إخفاء الأغنية",
+    "Search songs, artists, albums, sources" to "ابحث عن أغانٍ أو فنانين أو ألبومات أو مصادر",
+    "Albums and genres come from file tags, which are read when a track is downloaded or played." to
+        "الألبومات والأنواع تأتي من وسوم الملفات، وتُقرأ عند تحميل الأغنية أو تشغيلها.",
+    "Update" to "تحديث",
+    "Search chats, channels, bots" to "ابحث عن محادثات أو قنوات أو بوتات",
+    "All chats" to "كل المحادثات", "Folder" to "مجلد",
+    "Everything" to "الكل", "Channels" to "القنوات", "Groups" to "المجموعات", "People" to "الأشخاص", "Bots" to "البوتات",
+    "Nothing here" to "لا شيء هنا",
+    "Channel" to "قناة", "Group" to "مجموعة", "Bot" to "بوت", "Saved messages" to "الرسائل المحفوظة", "Person" to "شخص",
+    "first scan unfinished" to "الفحص الأول لم يكتمل",
+    "Open" to "فتح",
+    "Appearance" to "المظهر", "Theme" to "السمة", "System" to "النظام", "Light" to "فاتح", "Dark" to "داكن",
+    "Material You colors" to "ألوان Material You",
+    "Use your wallpaper colors" to "استخدم ألوان الخلفية",
+    "Needs Android 12 or newer" to "يتطلب Android 12 أو أحدث",
+    "Pure black (AMOLED)" to "أسود نقي (AMOLED)",
+    "Black background in dark theme" to "خلفية سوداء في السمة الداكنة",
+    "Default sort" to "الترتيب الافتراضي",
+    "Newest" to "الأحدث", "Oldest" to "الأقدم", "Title" to "العنوان", "Artist" to "الفنان",
+    "Hide tracks shorter than" to "إخفاء الأغاني الأقصر من",
+    "Off" to "إيقاف", "30 s" to "30 ث", "1 min" to "دقيقة", "2 min" to "دقيقتان",
+    "Online lookups" to "البحث عبر الإنترنت",
+    "Fill in genres (MusicBrainz) and fetch lyrics (LRCLIB). Sends only title, artist, album and duration." to
+        "تعبئة الأنواع (MusicBrainz) وجلب كلمات الأغاني (LRCLIB). يرسل العنوان والفنان والألبوم والمدة فقط.",
+    "Hide duplicates" to "إخفاء المكررات",
+    "Show a song once when the same song is in several sources" to "عرض الأغنية مرة واحدة عندما تكون في عدة مصادر",
+    "Close" to "إغلاق", "Show all" to "إظهار الكل", "Hidden songs" to "الأغاني المخفية",
+    "No hidden songs" to "لا توجد أغانٍ مخفية", "Show" to "إظهار",
+    "Sync on start" to "المزامنة عند التشغيل",
+    "Check the chosen sources for new tracks when the app opens" to "فحص المصادر المختارة بحثاً عن أغانٍ جديدة عند فتح التطبيق",
+    "Sync now" to "زامن الآن", "Rebuild index" to "إعادة بناء الفهرس", "Clear index" to "مسح الفهرس",
+    "Offline" to "بدون إنترنت", "Offline mode" to "وضع عدم الاتصال",
+    "Only show tracks stored on this device" to "عرض الأغاني المخزنة على هذا الجهاز فقط",
+    "Download on Wi-Fi only" to "التحميل عبر Wi-Fi فقط",
+    "Explicit downloads wait for an unmetered network" to "التحميلات التي تطلبها تنتظر شبكة غير محدودة",
+    "Re-check storage" to "إعادة فحص التخزين", "Read tags of downloads" to "قراءة وسوم التحميلات", "Delete downloads" to "حذف التحميلات",
+    "Updates" to "التحديثات",
+    "Check on start" to "التحقق عند التشغيل",
+    "Look for a new release when the app opens" to "البحث عن إصدار جديد عند فتح التطبيق",
+    "Check for updates" to "التحقق من التحديثات",
+    "Account" to "الحساب", "Log out" to "تسجيل الخروج", "About" to "حول",
+    "Unofficial app that uses the Telegram API." to "تطبيق غير رسمي يستخدم واجهة Telegram البرمجية.",
+    "Lyrics" to "الكلمات",
+    "Online lookups are off. Turn them on in Settings to fetch lyrics." to "البحث عبر الإنترنت متوقف. فعّله من الإعدادات لجلب كلمات الأغاني.",
+    "Could not load lyrics (check the connection)." to "تعذّر تحميل الكلمات (تحقق من الاتصال).",
+    "No lyrics found for this song." to "لم يتم العثور على كلمات لهذه الأغنية.",
+    "Instrumental" to "موسيقى فقط",
+    "Add as source" to "إضافة كمصدر", "Message" to "رسالة",
+    "Phone number (with country code)" to "رقم الهاتف (مع رمز الدولة)",
+    "Next" to "التالي", "Code from Telegram" to "الرمز من Telegram", "Confirm" to "تأكيد",
+    "2FA password" to "كلمة مرور التحقق بخطوتين",
+    "Waiting for Telegram..." to "بانتظار Telegram...",
+    "This build has no Telegram api_id/api_hash. Set TG_API_ID and TG_API_HASH and rebuild." to
+        "لا يحتوي هذا الإصدار على api_id/api_hash الخاصين بـ Telegram. عيّن TG_API_ID وTG_API_HASH وأعد البناء.",
+    "Unofficial app that uses the Telegram API. Not made or endorsed by Telegram." to
+        "تطبيق غير رسمي يستخدم واجهة Telegram البرمجية. غير صادر عن Telegram أو معتمد منها.",
+    "Checking..." to "جارٍ التحقق...",
+    "Allow installs from this app, then tap Update again" to "اسمح بالتثبيت من هذا التطبيق ثم اضغط تحديث مجدداً",
+    "Unknown artist" to "فنان غير معروف", "Unknown album" to "ألبوم غير معروف", "Unknown genre" to "نوع غير معروف",
+    "synced" to "تمت المزامنة", "Language" to "اللغة", "Font" to "الخط", "Font size" to "حجم الخط",
+    "Small" to "صغير", "Normal" to "عادي", "Large" to "كبير", "Extra large" to "كبير جداً",
+    "Roboto" to "Roboto", "Open source: github.com/Sulaimansu/tg-music-player" to "مفتوح المصدر: github.com/Sulaimansu/tg-music-player",
+)
+
+private val rules: List<Pair<Regex, String>> = listOf(
+    Regex("^Update (.+) is available$") to "التحديث \$1 متاح",
+    Regex("^Syncing\\s+(.*)$") to "جارٍ المزامنة  \$1",
+    Regex("^(\\d+) tracks$") to "\$1 أغنية",
+    Regex("^(\\d+) selected$") to "\$1 محدد",
+    Regex("^Hidden songs \\((\\d+)\\)$") to "الأغاني المخفية (\$1)",
+    Regex("^(\\d+) tracks from (\\d+) sources$") to "\$1 أغنية من \$2 مصدر",
+    Regex("^(\\d+) tracks stored on this device \\((.*)\\)$") to "\$1 أغنية مخزنة على هذا الجهاز (\$2)",
+    Regex("^Installed version (.+)$") to "الإصدار المثبت \$1",
+    Regex("^Update to (.+)$") to "التحديث إلى \$1",
+    Regex("^Queue\\s+\\((\\d+)\\)$") to "قائمة التشغيل (\$1)",
+    Regex("^Downloading\\s+(.*)$") to "جارٍ التحميل  \$1",
+    Regex("^Waiting for Wi-Fi\\s+(.*)$") to "في انتظار Wi-Fi  \$1",
+    Regex("^Version (.+) is available$") to "الإصدار \$1 متاح",
+    Regex("^You are up to date \\((.+)\\)$") to "تطبيقك محدّث (\$1)",
+    Regex("^Update check failed \\((.+)\\)$") to "فشل التحقق من التحديث (\$1)",
+    Regex("^Update check failed: (.+)$") to "فشل التحقق من التحديث: \$1",
+    Regex("^Download failed: (.+)$") to "فشل التحميل: \$1",
+    Regex("^Read tags of (\\d+) downloaded tracks$") to "تمت قراءة وسوم \$1 أغنية محمّلة",
+    Regex("^Player: (.+)$") to "المشغّل: \$1",
+)
+
+/** Translates a UI string when the app language is Arabic; anything unknown passes through. */
+fun tr(s: String): String {
+    if (s.isEmpty() || !Lang.isArabic()) return s
+    ar[s]?.let { return it }
+    if (s.contains('\n')) return s.lines().joinToString("\n") { tr(it) }
+    for ((rx, to) in rules) if (rx.matches(s)) return rx.replace(s, to)
+    // "a  \u2022  b" subtitles are built from translated pieces already
+    return s
+}

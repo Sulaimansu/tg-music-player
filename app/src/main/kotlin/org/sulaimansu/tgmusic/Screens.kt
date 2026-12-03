@@ -93,9 +93,9 @@ fun MainScaffold(vm: AppViewModel) {
                 Column {
                     if (np.hasItem) MiniPlayer(vm, np) { full = true }
                     NavigationBar {
-                        NavigationBarItem(tab == 0, { tab = 0 }, { Icon(Ic.Library, null) }, label = { Text("Library") })
-                        NavigationBarItem(tab == 1, { tab = 1 }, { Icon(Ic.People, null) }, label = { Text("Sources") })
-                        NavigationBarItem(tab == 2, { tab = 2 }, { Icon(Ic.Settings, null) }, label = { Text("Settings") })
+                        NavigationBarItem(tab == 0, { tab = 0 }, { Icon(Ic.Library, null) }, label = { Text(tr("Library")) })
+                        NavigationBarItem(tab == 1, { tab = 1 }, { Icon(Ic.People, null) }, label = { Text(tr("Sources")) })
+                        NavigationBarItem(tab == 2, { tab = 2 }, { Icon(Ic.Settings, null) }, label = { Text(tr("Settings")) })
                     }
                 }
             },
@@ -186,7 +186,7 @@ fun SearchField(value: String, hint: String, onChange: (String) -> Unit) {
     OutlinedTextField(
         value = value,
         onValueChange = onChange,
-        placeholder = { Text(hint) },
+        placeholder = { Text(tr(hint)) },
         leadingIcon = { Icon(Ic.Search, null) },
         trailingIcon = { if (value.isNotEmpty()) IconButton(onClick = { onChange("") }) { Icon(Ic.Close, "Clear") } },
         singleLine = true,
@@ -201,11 +201,11 @@ fun fmt(ms: Long): String {
 }
 
 private fun kindLabel(kind: String) = when (kind) {
-    "channel" -> "Channel"
-    "group" -> "Group"
-    "bot" -> "Bot"
-    "saved" -> "Saved messages"
-    else -> "Person"
+    "channel" -> tr("Channel")
+    "group" -> tr("Group")
+    "bot" -> tr("Bot")
+    "saved" -> tr("Saved messages")
+    else -> tr("Person")
 }
 
 private fun mb(bytes: Long) = "%.1f MB".format(bytes / 1048576.0)
@@ -281,7 +281,7 @@ fun LibraryScreen(vm: AppViewModel, openSources: () -> Unit) {
         ) {
             if (drill != null) IconButton(onClick = { drill = null }) { Icon(Ic.Back, "Back") }
             Text(
-                drill?.let { d -> groups.firstOrNull { it.key == d }?.label ?: d } ?: "Library",
+                tr(drill?.let { d -> groups.firstOrNull { it.key == d }?.label ?: d } ?: "Library"),
                 style = MaterialTheme.typography.titleLarge,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -296,8 +296,8 @@ fun LibraryScreen(vm: AppViewModel, openSources: () -> Unit) {
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
             ) {
                 Row(Modifier.padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Update ${u.version} is available", Modifier.weight(1f), color = MaterialTheme.colorScheme.onPrimaryContainer)
-                    TextButton(onClick = { scope.launch { Updates.downloadAndInstall(ctx) } }) { Text("Update") }
+                    Text(tr("Update ${u.version} is available"), Modifier.weight(1f), color = MaterialTheme.colorScheme.onPrimaryContainer)
+                    TextButton(onClick = { scope.launch { Updates.downloadAndInstall(ctx) } }) { Text(tr("Update")) }
                 }
             }
         }
@@ -311,36 +311,36 @@ fun LibraryScreen(vm: AppViewModel, openSources: () -> Unit) {
                     "songs" to "Songs", "artists" to "Artists", "albums" to "Albums", "genres" to "Genres",
                     "sources" to "Sources", "time" to "Timeline",
                 ).forEach { (k, l) ->
-                    FilterChip(selected = mode == k, onClick = { mode = k }, label = { Text(l) })
+                    FilterChip(selected = mode == k, onClick = { mode = k }, label = { Text(tr(l)) })
                 }
-                FilterChip(selected = offline, onClick = { Settings.setOffline(!offline) }, label = { Text("Downloaded only") })
+                FilterChip(selected = offline, onClick = { Settings.setOffline(!offline) }, label = { Text(tr("Downloaded only")) })
             }
         }
         if (syncing != null) {
             Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
-                Text("Syncing  ${syncing}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(tr("Syncing  ${syncing}"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 LinearProgressIndicator(Modifier.fillMaxWidth())
             }
         }
         DownloadBar()
-        if (error != null) Text(error ?: "", color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp))
+        if (error != null) Text(tr(error ?: ""), color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp))
 
         Box(Modifier.weight(1f)) {
             when {
                 sources.isEmpty() -> Center {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(32.dp)) {
-                        Text("No sources yet", style = MaterialTheme.typography.titleMedium)
+                        Text(tr("No sources yet"), style = MaterialTheme.typography.titleMedium)
                         Text(
-                            "Pick channels, groups, bots or people to build your library.",
+                            tr("Pick channels, groups, bots or people to build your library."),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(vertical = 8.dp),
                         )
-                        OutlinedButton(onClick = openSources) { Text("Choose sources") }
+                        OutlinedButton(onClick = openSources) { Text(tr("Choose sources")) }
                     }
                 }
                 filtered.isEmpty() -> Center {
                     Text(
-                        if (syncing != null) "Collecting tracks..." else if (offline) "Nothing downloaded yet" else "No tracks found",
+                        tr(if (syncing != null) "Collecting tracks..." else if (offline) "Nothing downloaded yet" else "No tracks found"),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
@@ -348,16 +348,16 @@ fun LibraryScreen(vm: AppViewModel, openSources: () -> Unit) {
                     val g = groups.firstOrNull { it.key == drill }
                     Column(Modifier.fillMaxSize()) {
                         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text("${g?.tracks?.size ?: 0} tracks", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
-                            TextButton(onClick = { vm.download(g?.tracks.orEmpty()) }) { Icon(Ic.Download, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Download all") }
+                            Text(tr("${g?.tracks?.size ?: 0} tracks"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                            TextButton(onClick = { vm.download(g?.tracks.orEmpty()) }) { Icon(Ic.Download, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(tr("Download all")) }
                         }
                         TrackList(vm, g?.tracks.orEmpty())
                     }
                 }
                 mode == "songs" -> Column(Modifier.fillMaxSize()) {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("${filtered.size} tracks", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
-                        TextButton(onClick = { vm.download(filtered) }) { Icon(Ic.Download, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Download all") }
+                        Text(tr("${filtered.size} tracks"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                        TextButton(onClick = { vm.download(filtered) }) { Icon(Ic.Download, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(tr("Download all")) }
                         Box {
                             TextButton(onClick = { sortMenu = true }) { Text(sortLabel(sort)) }
                             DropdownMenu(sortMenu, { sortMenu = false }) {
@@ -372,7 +372,7 @@ fun LibraryScreen(vm: AppViewModel, openSources: () -> Unit) {
                 else -> Column(Modifier.fillMaxSize()) {
                     if (mode == "albums" || mode == "genres") {
                         Text(
-                            "Albums and genres come from file tags, which are read when a track is downloaded or played.",
+                            tr("Albums and genres come from file tags, which are read when a track is downloaded or played."),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
@@ -388,8 +388,8 @@ fun LibraryScreen(vm: AppViewModel, openSources: () -> Unit) {
                                 if (mode == "albums") Cover(vm, coverId, g.label) else LetterBadge(g.label)
                                 Spacer(Modifier.width(14.dp))
                                 Column(Modifier.weight(1f)) {
-                                    Text(g.label, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
-                                    Text("${g.tracks.size} tracks", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(tr(g.label), maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
+                                    Text(tr("${g.tracks.size} tracks"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
                         }
@@ -410,24 +410,24 @@ private fun DownloadBar() {
     Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                (if (wifi) "Waiting for Wi-Fi  " else "Downloading  ") + "$done/$total" + (active?.let { "  ${it.title}" } ?: ""),
+                tr((if (wifi) "Waiting for Wi-Fi  " else "Downloading  ") + "$done/$total" + (active?.let { "  ${it.title}" } ?: "")),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
-            TextButton(onClick = { Downloads.cancelAll() }) { Text("Cancel") }
+            TextButton(onClick = { Downloads.cancelAll() }) { Text(tr("Cancel")) }
         }
         LinearProgressIndicator(progress = { if (total > 0) done.toFloat() / total else 0f }, modifier = Modifier.fillMaxWidth())
     }
 }
 
 private fun sortLabel(s: String) = when (s) {
-    "date_asc" -> "Oldest first"
-    "title" -> "Title A-Z"
-    "artist" -> "Artist A-Z"
-    else -> "Newest first"
+    "date_asc" -> tr("Oldest first")
+    "title" -> tr("Title A-Z")
+    "artist" -> tr("Artist A-Z")
+    else -> tr("Newest first")
 }
 
 @Composable
@@ -473,11 +473,11 @@ private fun TrackList(vm: AppViewModel, list: List<Track>) {
                 Box {
                     IconButton(onClick = { menu = true }) { Icon(Ic.More, "More") }
                     DropdownMenu(menu, { menu = false }) {
-                        DropdownMenuItem(text = { Text("Play next") }, onClick = { vm.playNext(t); menu = false })
-                        DropdownMenuItem(text = { Text("Add to queue") }, onClick = { vm.addToQueue(t); menu = false })
-                        if (isDown) DropdownMenuItem(text = { Text("Remove download") }, onClick = { vm.removeDownloads(listOf(t)); menu = false })
-                        else DropdownMenuItem(text = { Text("Download") }, onClick = { vm.download(listOf(t)); menu = false })
-                        DropdownMenuItem(text = { Text("Hide song") }, onClick = { Library.hide(Dedupe.keysOf(t)); menu = false })
+                        DropdownMenuItem(text = { Text(tr("Play next")) }, onClick = { vm.playNext(t); menu = false })
+                        DropdownMenuItem(text = { Text(tr("Add to queue")) }, onClick = { vm.addToQueue(t); menu = false })
+                        if (isDown) DropdownMenuItem(text = { Text(tr("Remove download")) }, onClick = { vm.removeDownloads(listOf(t)); menu = false })
+                        else DropdownMenuItem(text = { Text(tr("Download")) }, onClick = { vm.download(listOf(t)); menu = false })
+                        DropdownMenuItem(text = { Text(tr("Hide song")) }, onClick = { Library.hide(Dedupe.keysOf(t)); menu = false })
                     }
                 }
             }
@@ -510,8 +510,8 @@ fun SourcesScreen(vm: AppViewModel) {
 
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Sources", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-            Text("${selected.size} selected", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(tr("Sources"), style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+            Text(tr("${selected.size} selected"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         SearchField(query, "Search chats, channels, bots") { query = it; vm.searchSources(it) }
         // Telegram folders, like the tab strip in Telegram
@@ -519,9 +519,9 @@ fun SourcesScreen(vm: AppViewModel) {
             Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            FilterChip(selected = folder == null, onClick = { vm.loadChats(null) }, label = { Text("All chats") })
+            FilterChip(selected = folder == null, onClick = { vm.loadChats(null) }, label = { Text(tr("All chats")) })
             folders.forEach { (id, name) ->
-                FilterChip(selected = folder == id, onClick = { vm.loadChats(id) }, label = { Text(name.ifBlank { "Folder" }) })
+                FilterChip(selected = folder == id, onClick = { vm.loadChats(id) }, label = { Text(tr(name.ifBlank { "Folder" })) })
             }
         }
         Row(
@@ -529,12 +529,12 @@ fun SourcesScreen(vm: AppViewModel) {
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             listOf("all" to "Everything", "channel" to "Channels", "group" to "Groups", "user" to "People", "bot" to "Bots").forEach { (k, l) ->
-                FilterChip(selected = kind == k, onClick = { kind = k }, label = { Text(l) })
+                FilterChip(selected = kind == k, onClick = { kind = k }, label = { Text(tr(l)) })
             }
         }
         Box(Modifier.weight(1f)) {
             if (shown.isEmpty() && loading) Center { CircularProgressIndicator() }
-            else if (shown.isEmpty()) Center { Text("Nothing here", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            else if (shown.isEmpty()) Center { Text(tr("Nothing here"), color = MaterialTheme.colorScheme.onSurfaceVariant) }
             LazyColumn(Modifier.fillMaxSize()) {
                 items(shown, key = { it.id }) { c ->
                     val on = c.id in selIds
@@ -547,11 +547,11 @@ fun SourcesScreen(vm: AppViewModel) {
                         Column(Modifier.weight(1f)) {
                             Text(c.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
                             Text(
-                                kindLabel(c.kind) + (counts[c.id]?.let { "  \u2022  $it tracks" } ?: "") +
+                                kindLabel(c.kind) + (counts[c.id]?.let { "  \u2022  " + tr("$it tracks") } ?: "") +
                                     (selected.firstOrNull { it.id == c.id }?.let { sr ->
                                         when {
-                                            sr.lastSync > 0 -> "  \u2022  synced " + android.text.format.DateUtils.getRelativeTimeSpanString(sr.lastSync, System.currentTimeMillis(), android.text.format.DateUtils.MINUTE_IN_MILLIS)
-                                            sr.resumeFilter > 0 || sr.resumeFrom != 0L -> "  \u2022  first scan unfinished"
+                                            sr.lastSync > 0 -> "  \u2022  " + tr("synced") + " " + android.text.format.DateUtils.getRelativeTimeSpanString(sr.lastSync, System.currentTimeMillis(), android.text.format.DateUtils.MINUTE_IN_MILLIS)
+                                            sr.resumeFilter > 0 || sr.resumeFrom != 0L -> "  \u2022  " + tr("first scan unfinished")
                                             else -> ""
                                         }
                                     } ?: ""),
@@ -559,7 +559,7 @@ fun SourcesScreen(vm: AppViewModel) {
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        if (c.kind == "bot" || c.kind == "user") TextButton(onClick = { vm.openBot(c) }) { Text("Open") }
+                        if (c.kind == "bot" || c.kind == "user") TextButton(onClick = { vm.openBot(c) }) { Text(tr("Open")) }
                         Switch(checked = on, onCheckedChange = { vm.toggleSource(c) })
                     }
                 }
@@ -583,6 +583,9 @@ fun SettingsScreen(vm: AppViewModel) {
     val checkUpd by Settings.checkUpdates.collectAsState()
     val hideDup by Settings.hideDuplicates.collectAsState()
     val online by Settings.onlineLookups.collectAsState()
+    val lang by Settings.language.collectAsState()
+    val fontSel by Settings.font.collectAsState()
+    val fscale by Settings.fontScale.collectAsState()
     val hiddenKeys by Library.hidden.collectAsState()
     var showHidden by remember { mutableStateOf(false) }
     val tracks by vm.tracks.collectAsState()
@@ -596,10 +599,13 @@ fun SettingsScreen(vm: AppViewModel) {
     val scope = rememberCoroutineScope()
     val downTracks = tracks.filter { it.key in downloaded }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 12.dp)) {
-        Text("Settings", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+        Text(tr("Settings"), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
 
         SectionTitle("Appearance")
         ChipRow("Theme", listOf("system" to "System", "light" to "Light", "dark" to "Dark"), theme) { Settings.setThemeMode(it) }
+        ChipRow("Language", listOf("system" to "System", "en" to "English", "ar" to "\u0627\u0644\u0639\u0631\u0628\u064A\u0629"), lang) { Settings.setLanguage(it) }
+        ChipRow("Font", listOf("system" to "System", "cairo" to "Cairo", "tajawal" to "Tajawal"), fontSel) { Settings.setFont(it) }
+        ChipRow("Font size", listOf("small" to "Small", "normal" to "Normal", "large" to "Large", "xl" to "Extra large"), fscale) { Settings.setFontScale(it) }
         SwitchRow(
             "Material You colors",
             if (Build.VERSION.SDK_INT >= 31) "Use your wallpaper colors" else "Needs Android 12 or newer",
@@ -622,25 +628,25 @@ fun SettingsScreen(vm: AppViewModel) {
         SwitchRow("Online lookups", "Fill in genres (MusicBrainz) and fetch lyrics (LRCLIB). Sends only title, artist, album and duration.", online, true) { Settings.setOnlineLookups(it) }
         SwitchRow("Hide duplicates", "Show a song once when the same song is in several sources", hideDup, true) { Settings.setHideDuplicates(it) }
         Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { showHidden = true }) { Text("Hidden songs (${hiddenKeys.size})") }
+            OutlinedButton(onClick = { showHidden = true }) { Text(tr("Hidden songs (${hiddenKeys.size})")) }
         }
         if (showHidden) {
             val items = tracks.filter { it.key in hiddenKeys }
             androidx.compose.material3.AlertDialog(
                 onDismissRequest = { showHidden = false },
-                confirmButton = { TextButton(onClick = { showHidden = false }) { Text("Close") } },
-                dismissButton = { if (hiddenKeys.isNotEmpty()) TextButton(onClick = { Library.unhide(hiddenKeys.toList()) }) { Text("Show all") } },
-                title = { Text("Hidden songs") },
+                confirmButton = { TextButton(onClick = { showHidden = false }) { Text(tr("Close")) } },
+                dismissButton = { if (hiddenKeys.isNotEmpty()) TextButton(onClick = { Library.unhide(hiddenKeys.toList()) }) { Text(tr("Show all")) } },
+                title = { Text(tr("Hidden songs")) },
                 text = {
                     Column(Modifier.verticalScroll(rememberScrollState())) {
-                        if (items.isEmpty()) Text("No hidden songs")
+                        if (items.isEmpty()) Text(tr("No hidden songs"))
                         items.forEach { t ->
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
                                     Text(t.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     Text(listOf(t.artist, t.chatTitle).filter { it.isNotBlank() }.joinToString("  \u2022  "), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
-                                TextButton(onClick = { Library.unhide(listOf(t.key)) }) { Text("Show") }
+                                TextButton(onClick = { Library.unhide(listOf(t.key)) }) { Text(tr("Show")) }
                             }
                         }
                     }
@@ -649,36 +655,36 @@ fun SettingsScreen(vm: AppViewModel) {
         }
         SwitchRow("Sync on start", "Check the chosen sources for new tracks when the app opens", autoSync, true) { Settings.setAutoSync(it) }
         Text(
-            "${tracks.size} tracks from ${sources.size} sources",
+            tr("${tracks.size} tracks from ${sources.size} sources"),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
         )
         Row(Modifier.padding(horizontal = 12.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { vm.sync(full = false) }) { Text("Sync now") }
-            OutlinedButton(onClick = { vm.rebuildIndex() }) { Text("Rebuild index") }
-            OutlinedButton(onClick = { vm.clearIndex() }) { Text("Clear index") }
+            OutlinedButton(onClick = { vm.sync(full = false) }) { Text(tr("Sync now")) }
+            OutlinedButton(onClick = { vm.rebuildIndex() }) { Text(tr("Rebuild index")) }
+            OutlinedButton(onClick = { vm.clearIndex() }) { Text(tr("Clear index")) }
         }
 
         SectionTitle("Offline")
         SwitchRow("Offline mode", "Only show tracks stored on this device", offline, true) { Settings.setOffline(it) }
         SwitchRow("Download on Wi-Fi only", "Explicit downloads wait for an unmetered network", wifiOnly, true) { Settings.setWifiOnly(it) }
         Text(
-            "${downTracks.size} tracks stored on this device (${mb(downTracks.sumOf { it.size })})",
+            tr("${downTracks.size} tracks stored on this device (${mb(downTracks.sumOf { it.size })})"),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
         )
         Row(Modifier.padding(horizontal = 12.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { vm.verifyDownloads() }) { Text("Re-check storage") }
-            OutlinedButton(onClick = { vm.scanTags() }) { Text("Read tags of downloads") }
-            OutlinedButton(onClick = { vm.removeDownloads(downTracks) }) { Text("Delete downloads") }
+            OutlinedButton(onClick = { vm.verifyDownloads() }) { Text(tr("Re-check storage")) }
+            OutlinedButton(onClick = { vm.scanTags() }) { Text(tr("Read tags of downloads")) }
+            OutlinedButton(onClick = { vm.removeDownloads(downTracks) }) { Text(tr("Delete downloads")) }
         }
-        if (note != null) Text(note ?: "", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+        if (note != null) Text(tr(note ?: ""), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
 
         SectionTitle("Updates")
         Text(
-            "Installed version ${BuildConfig.VERSION_NAME}" + (ustatus?.let { "\n$it" } ?: ""),
+            tr("Installed version ${BuildConfig.VERSION_NAME}") + (ustatus?.let { "\n" + tr(it) } ?: ""),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
@@ -686,18 +692,18 @@ fun SettingsScreen(vm: AppViewModel) {
         uprogress?.let { LinearProgressIndicator(progress = { it }, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) }
         SwitchRow("Check on start", "Look for a new release when the app opens", checkUpd, true) { Settings.setCheckUpdates(it) }
         Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { scope.launch { Updates.check() } }) { Text("Check for updates") }
-            if (update != null) OutlinedButton(onClick = { scope.launch { Updates.downloadAndInstall(ctx) } }) { Text("Update to ${update?.version}") }
+            OutlinedButton(onClick = { scope.launch { Updates.check() } }) { Text(tr("Check for updates")) }
+            if (update != null) OutlinedButton(onClick = { scope.launch { Updates.downloadAndInstall(ctx) } }) { Text(tr("Update to ${update?.version}")) }
         }
 
         SectionTitle("Account")
         Row(Modifier.padding(horizontal = 12.dp)) {
-            OutlinedButton(onClick = { vm.logOut() }) { Text("Log out") }
+            OutlinedButton(onClick = { vm.logOut() }) { Text(tr("Log out")) }
         }
 
         SectionTitle("About")
         Text(
-            "TG Music ${BuildConfig.VERSION_NAME}\nOpen source: github.com/Sulaimansu/tg-music-player\nUnofficial app that uses the Telegram API.",
+            tr("TG Music ${BuildConfig.VERSION_NAME}\nOpen source: github.com/Sulaimansu/tg-music-player\nUnofficial app that uses the Telegram API."),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 16.dp),
@@ -708,7 +714,7 @@ fun SettingsScreen(vm: AppViewModel) {
 @Composable
 private fun SectionTitle(t: String) {
     Text(
-        t,
+        tr(t),
         color = MaterialTheme.colorScheme.primary,
         style = MaterialTheme.typography.titleSmall,
         modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 6.dp),
@@ -719,8 +725,8 @@ private fun SectionTitle(t: String) {
 private fun SwitchRow(title: String, sub: String, checked: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Text(title)
-            Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(tr(title))
+            Text(tr(sub), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Switch(checked = checked, onCheckedChange = onChange, enabled = enabled)
     }
@@ -729,12 +735,12 @@ private fun SwitchRow(title: String, sub: String, checked: Boolean, enabled: Boo
 @Composable
 private fun ChipRow(title: String, options: List<Pair<String, String>>, current: String, onPick: (String) -> Unit) {
     Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
-        Text(title)
+        Text(tr(title))
         Row(
             Modifier.horizontalScroll(rememberScrollState()).padding(top = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            options.forEach { (k, l) -> FilterChip(selected = current == k, onClick = { onPick(k) }, label = { Text(l) }) }
+            options.forEach { (k, l) -> FilterChip(selected = current == k, onClick = { onPick(k) }, label = { Text(tr(l)) }) }
         }
     }
 }
@@ -778,7 +784,7 @@ fun FullPlayer(vm: AppViewModel, np: NowPlaying, onClose: () -> Unit) {
                 IconButton(onClick = onClose) { Icon(Ic.Down, "Close") }
                 Spacer(Modifier.weight(1f))
                 TextButton(onClick = { showLyrics = !showLyrics; showQueue = false }) {
-                    Text("Lyrics", color = if (showLyrics) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
+                    Text(tr("Lyrics"), color = if (showLyrics) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
                 }
                 IconButton(onClick = { showQueue = !showQueue; showLyrics = false }) {
                     Icon(Ic.Queue, "Queue", tint = if (showQueue) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
@@ -787,7 +793,7 @@ fun FullPlayer(vm: AppViewModel, np: NowPlaying, onClose: () -> Unit) {
             if (showLyrics) {
                 LyricsView(vm, np, Modifier.weight(1f).fillMaxWidth())
             } else if (showQueue) {
-                Text("Queue  (${queue.size})", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(bottom = 8.dp))
+                Text(tr("Queue  (${queue.size})"), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(bottom = 8.dp))
                 LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
                     items(queue, key = { it.index.toString() + it.key }) { q ->
                         val cur = q.index == np.index
@@ -874,13 +880,13 @@ fun LyricsView(vm: AppViewModel, np: NowPlaying, modifier: Modifier) {
     Box(modifier, contentAlignment = Alignment.Center) {
         val r = state
         when {
-            !online -> Text("Online lookups are off. Turn them on in Settings to fetch lyrics.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            !online -> Text(tr("Online lookups are off. Turn them on in Settings to fetch lyrics."), color = MaterialTheme.colorScheme.onSurfaceVariant)
             r == null -> CircularProgressIndicator()
-            r.isFailure -> Text("Could not load lyrics (check the connection).", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            r.getOrNull() == null -> Text("No lyrics found for this song.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            r.isFailure -> Text(tr("Could not load lyrics (check the connection)."), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            r.getOrNull() == null -> Text(tr("No lyrics found for this song."), color = MaterialTheme.colorScheme.onSurfaceVariant)
             else -> {
                 val l = r.getOrNull()!!
-                if (l.instrumental) Text("Instrumental", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (l.instrumental) Text(tr("Instrumental"), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 else if (l.synced.isNotEmpty()) {
                     val cur = l.synced.indexOfLast { it.first <= np.positionMs }.coerceAtLeast(0)
                     val ls = rememberLazyListState()

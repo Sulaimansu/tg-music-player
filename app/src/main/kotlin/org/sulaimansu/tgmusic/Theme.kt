@@ -15,6 +15,39 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.material3.Typography
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
+import androidx.compose.ui.text.font.FontWeight
+
+private val CairoFamily = FontFamily(
+    Font(R.font.cairo, FontWeight.Normal, variationSettings = FontVariation.Settings(FontVariation.weight(400))),
+    Font(R.font.cairo, FontWeight.Medium, variationSettings = FontVariation.Settings(FontVariation.weight(500))),
+    Font(R.font.cairo, FontWeight.Bold, variationSettings = FontVariation.Settings(FontVariation.weight(700))),
+)
+private val TajawalFamily = FontFamily(
+    Font(R.font.tajawal_regular, FontWeight.Normal),
+    Font(R.font.tajawal_medium, FontWeight.Medium),
+    Font(R.font.tajawal_bold, FontWeight.Bold),
+)
+
+private fun Typography.withFamily(f: FontFamily): Typography {
+    fun TextStyle.w() = copy(fontFamily = f)
+    return copy(
+        displayLarge = displayLarge.w(), displayMedium = displayMedium.w(), displaySmall = displaySmall.w(),
+        headlineLarge = headlineLarge.w(), headlineMedium = headlineMedium.w(), headlineSmall = headlineSmall.w(),
+        titleLarge = titleLarge.w(), titleMedium = titleMedium.w(), titleSmall = titleSmall.w(),
+        bodyLarge = bodyLarge.w(), bodyMedium = bodyMedium.w(), bodySmall = bodySmall.w(),
+        labelLarge = labelLarge.w(), labelMedium = labelMedium.w(), labelSmall = labelSmall.w(),
+    )
+}
 
 private val TgDark = darkColorScheme(
     primary = Color(0xFF5EB5F7),
@@ -71,8 +104,23 @@ fun TgTheme(content: @Composable () -> Unit) {
     if (dark && amoled) {
         scheme = scheme.copy(background = Color.Black, surface = Color.Black, surfaceVariant = Color(0xFF121212))
     }
+    val font by Settings.font.collectAsState()
+    val fontScale by Settings.fontScale.collectAsState()
+    val typo = when (font) {
+        "cairo" -> Typography().withFamily(CairoFamily)
+        "tajawal" -> Typography().withFamily(TajawalFamily)
+        else -> Typography()
+    }
+    val mult = when (fontScale) { "small" -> 0.9f; "large" -> 1.15f; "xl" -> 1.3f; else -> 1f }
+    val base = LocalDensity.current
+    val dir = if (Lang.isArabic()) LayoutDirection.Rtl else LayoutDirection.Ltr
+    CompositionLocalProvider(
+        LocalDensity provides Density(base.density, base.fontScale * mult),
+        LocalLayoutDirection provides dir,
+    ) {
     MaterialTheme(
         colorScheme = scheme,
+        typography = typo,
         shapes = Shapes(
             small = RoundedCornerShape(10.dp),
             medium = RoundedCornerShape(14.dp),
@@ -80,4 +128,5 @@ fun TgTheme(content: @Composable () -> Unit) {
         ),
         content = content,
     )
+    }
 }
