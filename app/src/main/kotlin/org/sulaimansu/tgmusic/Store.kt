@@ -29,6 +29,9 @@ object Settings {
     val lyricsOffsetMs = MutableStateFlow(0) // user tweak for synced lyrics, -1000..1000
     val showStory = MutableStateFlow(true) // avatar button in the library header
     val storyHidden = MutableStateFlow(setOf<String>()) // parts of the story card the user turned off
+    val storyPulse = MutableStateFlow(true)
+    val storyVideo = MutableStateFlow(true)
+    val storyParticles = MutableStateFlow("off") // off, embers, ash, snow, fireflies, bubbles
     val onlineLookups = MutableStateFlow(true) // genre (MusicBrainz) and lyrics (LRCLIB)
 
     fun init(ctx: Context) {
@@ -51,6 +54,9 @@ object Settings {
         onlineLookups.value = sp.getBoolean("online", true)
         lyricsOffsetMs.value = sp.getInt("lyroff", 0)
         showStory.value = sp.getBoolean("showstory", true)
+        storyPulse.value = sp.getBoolean("stpulse", true)
+        storyVideo.value = sp.getBoolean("stvideo", true)
+        storyParticles.value = sp.getString("stpart", "off") ?: "off"
         storyHidden.value = (sp.getString("storyhide", "") ?: "").split(",").filter { it.isNotEmpty() }.toSet()
     }
 
@@ -58,6 +64,9 @@ object Settings {
     fun setDynamic(v: Boolean) { dynamicColor.value = v; sp.edit().putBoolean("dynamic", v).apply() }
     fun setAmoled(v: Boolean) { amoled.value = v; sp.edit().putBoolean("amoled", v).apply() }
     fun setHideDuplicates(v: Boolean) { hideDuplicates.value = v; sp.edit().putBoolean("hidedup", v).apply() }
+    fun setStoryPulse(v: Boolean) { storyPulse.value = v; sp.edit().putBoolean("stpulse", v).apply() }
+    fun setStoryVideo(v: Boolean) { storyVideo.value = v; sp.edit().putBoolean("stvideo", v).apply() }
+    fun setStoryParticles(v: String) { storyParticles.value = v; sp.edit().putString("stpart", v).apply() }
     fun setShowStory(v: Boolean) { showStory.value = v; sp.edit().putBoolean("showstory", v).apply() }
     fun setStoryPart(k: String, show: Boolean) { val n = if (show) storyHidden.value - k else storyHidden.value + k; storyHidden.value = n; sp.edit().putString("storyhide", n.joinToString(",")).apply() }
     fun setLyricsOffset(v: Int) { lyricsOffsetMs.value = v.coerceIn(-1000, 1000); sp.edit().putInt("lyroff", v.coerceIn(-1000, 1000)).apply() }

@@ -22,6 +22,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
@@ -64,6 +67,7 @@ import androidx.compose.ui.unit.dp
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.sin
+import kotlin.math.cos
 import kotlinx.coroutines.delay
 
 private val STORY_PARTS = listOf(
@@ -109,9 +113,26 @@ fun StoryScreen(vm: AppViewModel, np: NowPlaying, onClose: () -> Unit) {
     val pos by produceState(0L, np.key) { while (true) { value = vm.position(); delay(100) } }
     val cfg = LocalConfiguration.current
     val side = minOf(cfg.screenWidthDp - 64, (cfg.screenHeightDp * 0.34f).toInt()).coerceAtLeast(120)
+    val pulseOn by Settings.storyPulse.collectAsState()
+    val videoOn by Settings.storyVideo.collectAsState()
+    val particles by Settings.storyParticles.collectAsState()
     val breathe by rememberInfiniteTransition(label = "br").animateFloat(
         1f, 1.03f, infiniteRepeatable(tween(2600), RepeatMode.Reverse), label = "breathe",
     )
+    // bass energy from the real spectrum, smoothed: fast attack, slow release
+    var energy by remember { mutableStateOf(0f) }
+    LaunchedEffect(np.isPlaying, pulseOn) {
+        var last = 0L
+        while (true) {
+            val now = androidx.compose.runtime.withFrameNanos { it }
+            val dt = if (last == 0L) 0.016f else ((now - last) / 1e9f).coerceAtMost(0.05f)
+            last = now
+            val b = Spectrum.bands
+            val raw = if (pulseOn && np.isPlaying && Spectrum.live) ((b[0] + b[1] + b[2] + b[3] + b[4]) / 5f).let { it * it } else 0f
+            val k = if (raw > energy) 1f - Math.exp((-dt * 25f).toDouble()).toFloat() else 1f - Math.exp((-dt * 6f).toDouble()).toFloat()
+            energy += (raw - energy) * k
+        }
+    }
     MaterialTheme(colorScheme = darkColorScheme(primary = Color.White, onBackground = Color.White, onSurfaceVariant = Color(0xCCFFFFFF), background = Color(0xFF101014))) {
         Surface(Modifier.fillMaxSize().clickable(indication = null, interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }) {
             if (panel) panel = false else { chrome = !chrome; touch++ }
@@ -121,6 +142,7 @@ fun StoryScreen(vm: AppViewModel, np: NowPlaying, onClose: () -> Unit) {
                     if (bg != null) Image(bg, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, filterQuality = androidx.compose.ui.graphics.FilterQuality.Medium)
                 }
                 Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0x99000000), Color(0x55000000), Color(0xCC000000)))))
+                if (particles != "off") Particles(particles, Modifier.fillMaxSize())
                 Column(
                     Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = 28.dp, vertical = 20.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -130,6 +152,10 @@ fun StoryScreen(vm: AppViewModel, np: NowPlaying, onClose: () -> Unit) {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             Box(Modifier.size(58.dp).clip(CircleShape).background(Color(0x33FFFFFF)), contentAlignment = Alignment.Center) {
                                 SourceAvatar(vm, m.photoId, m.name, 52)
+                                if (videoOn && m.videoId != 0) {
+                                    val vp by produceState<String?>(null, m.videoId) { value = runCatching { vm.filePath(m.videoId) }.getOrNull() }
+                                    vp?.let { VideoAvatar(it, 52) }
+                                }
                             }
                             Spacer(Modifier.size(12.dp))
                             Column(Modifier.weight(1f)) {
@@ -147,7 +173,7 @@ fun StoryScreen(vm: AppViewModel, np: NowPlaying, onClose: () -> Unit) {
                     }
                     Spacer(Modifier.weight(1f))
                     Box(
-                        Modifier.size(side.dp).graphicsLayer { val s = if (np.isPlaying) breathe else 1f; scaleX = s; scaleY = s }
+                        Modifier.size(side.dp).graphicsLayer { val s = if (pulseOn && Spectrum.live && np.isPlaying) 1f + 0.06f * energy else if (np.isPlaying) breathe else 1f; scaleX = s; scaleY = s }
                             .shadow(28.dp, RoundedCornerShape(28.dp), ambientColor = Color.Black, spotColor = Color.Black)
                             .clip(RoundedCornerShape(28.dp)).background(Color(0x33FFFFFF)),
                         contentAlignment = Alignment.Center,
@@ -200,13 +226,30 @@ fun StoryScreen(vm: AppViewModel, np: NowPlaying, onClose: () -> Unit) {
                     Column(
                         Modifier.fillMaxWidth().systemBarsPadding().padding(12.dp).clip(RoundedCornerShape(28.dp))
                             .background(Color(0xE6181820)).clickable(indication = null, interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }) {}
-                            .padding(vertical = 8.dp),
+                            .padding(vertical = 8.dp).heightIn(max = 520.dp).verticalScroll(androidx.compose.foundation.rememberScrollState()),
                     ) {
                         Text(tr("Show on the card"), Modifier.padding(horizontal = 20.dp, vertical = 8.dp), fontWeight = FontWeight.Bold, color = Color.White)
                         STORY_PARTS.forEach { (k, label) ->
                             Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Text(tr(label), Modifier.weight(1f), color = Color.White)
                                 Switch(checked = k !in hidden, onCheckedChange = { Settings.setStoryPart(k, it) })
+                            }
+                        }
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(tr("Cover pulse"), Modifier.weight(1f), color = Color.White)
+                            Switch(checked = pulseOn, onCheckedChange = { Settings.setStoryPulse(it) })
+                        }
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(tr("Animated profile photo"), Modifier.weight(1f), color = Color.White)
+                            Switch(checked = videoOn, onCheckedChange = { Settings.setStoryVideo(it) })
+                        }
+                        Text(tr("Particles"), Modifier.padding(horizontal = 20.dp, vertical = 6.dp), color = Color.White)
+                        Row(Modifier.padding(horizontal = 16.dp).horizontalScroll(androidx.compose.foundation.rememberScrollState())) {
+                            listOf("off" to "Off", "embers" to "Embers", "ash" to "Ash", "snow" to "Snow", "fireflies" to "Fireflies", "bubbles" to "Bubbles").forEach { (k, l) ->
+                                androidx.compose.material3.FilterChip(
+                                    selected = particles == k, onClick = { Settings.setStoryParticles(k) },
+                                    label = { Text(tr(l)) }, modifier = Modifier.padding(horizontal = 4.dp),
+                                )
                             }
                         }
                         Text(tr("Tap the screen to hide the buttons before you record."), Modifier.padding(horizontal = 20.dp, vertical = 8.dp), style = MaterialTheme.typography.bodySmall, color = Color(0x99FFFFFF))
@@ -265,6 +308,89 @@ private fun Visualizer(np: NowPlaying, pos: Long, modifier: Modifier) {
                 size = Size(w, h),
                 cornerRadius = CornerRadius(w / 2f, w / 2f),
             )
+        }
+    }
+}
+
+/** Muted, looping profile video (Telegram animated profile photo), drawn in a circle. */
+@Composable
+private fun VideoAvatar(path: String, size: Int) {
+    androidx.compose.ui.viewinterop.AndroidView(
+        modifier = Modifier.size(size.dp).clip(CircleShape),
+        factory = { ctx ->
+            android.view.TextureView(ctx).apply {
+                var mp: android.media.MediaPlayer? = null
+                surfaceTextureListener = object : android.view.TextureView.SurfaceTextureListener {
+                    override fun onSurfaceTextureAvailable(st: android.graphics.SurfaceTexture, w: Int, h: Int) {
+                        mp = runCatching {
+                            android.media.MediaPlayer().apply {
+                                setDataSource(path)
+                                setSurface(android.view.Surface(st))
+                                isLooping = true
+                                setVolume(0f, 0f)
+                                setOnPreparedListener { it.start() }
+                                setOnErrorListener { _, _, _ -> true }
+                                prepareAsync()
+                            }
+                        }.getOrNull()
+                    }
+                    override fun onSurfaceTextureSizeChanged(st: android.graphics.SurfaceTexture, w: Int, h: Int) {}
+                    override fun onSurfaceTextureDestroyed(st: android.graphics.SurfaceTexture): Boolean { runCatching { mp?.release() }; mp = null; return true }
+                    override fun onSurfaceTextureUpdated(st: android.graphics.SurfaceTexture) {}
+                }
+            }
+        },
+    )
+}
+
+private class Pt(val x: Float, val y: Float, val sp: Float, val sz: Float, val ph: Float, val sw: Float)
+
+/** Background particles. Positions are a pure function of time, so they stay smooth and cost almost nothing. */
+@Composable
+private fun Particles(style: String, modifier: Modifier) {
+    val pts = remember(style) {
+        val r = java.util.Random(7)
+        List(if (style == "snow") 60 else 42) { Pt(r.nextFloat(), r.nextFloat(), 0.4f + r.nextFloat(), 0.4f + r.nextFloat(), r.nextFloat() * 6.28f, 0.5f + r.nextFloat()) }
+    }
+    var t by remember { mutableStateOf(0f) }
+    LaunchedEffect(style) { while (true) { t = androidx.compose.runtime.withFrameNanos { it } / 1e9f } }
+    Canvas(modifier) {
+        val w = size.width; val h = size.height; val d = density
+        for (p in pts) {
+            when (style) {
+                "embers" -> {
+                    val y = 1f - ((p.y + t * 0.06f * p.sp) % 1f)
+                    val x = p.x + sin(t * p.sw + p.ph) * 0.04f
+                    val a = (sin(t * 6f * p.sw + p.ph) * 0.3f + 0.7f) * (if (y < 0.25f) y / 0.25f else 1f)
+                    val c = if (p.sz > 0.9f) Color(0xFFFFB347) else Color(0xFFFF6A2B)
+                    drawCircle(c.copy(alpha = a * 0.25f), 7f * d * p.sz, Offset(x * w, y * h))
+                    drawCircle(c.copy(alpha = a), 2.4f * d * p.sz, Offset(x * w, y * h))
+                }
+                "ash" -> {
+                    val y = (p.y + t * 0.035f * p.sp) % 1f
+                    val x = p.x + sin(t * 0.6f * p.sw + p.ph) * 0.05f
+                    drawCircle(Color(0xFFBDBDBD).copy(alpha = 0.45f * p.sz.coerceAtMost(1f)), 2.2f * d * p.sz, Offset(x * w, y * h))
+                }
+                "snow" -> {
+                    val y = (p.y + t * 0.05f * p.sp) % 1f
+                    val x = p.x + sin(t * 0.8f * p.sw + p.ph) * 0.035f
+                    drawCircle(Color.White.copy(alpha = 0.5f + 0.4f * p.sz.coerceAtMost(1f)), 2.4f * d * p.sz, Offset(x * w, y * h))
+                }
+                "fireflies" -> {
+                    val x = p.x + sin(t * 0.35f * p.sw + p.ph) * 0.08f
+                    val y = p.y + cos(t * 0.3f * p.sp + p.ph) * 0.06f
+                    val a = (sin(t * 1.6f * p.sw + p.ph) * 0.5f + 0.5f)
+                    drawCircle(Color(0xFFE9F57A).copy(alpha = a * 0.22f), 12f * d * p.sz, Offset(x * w, y * h))
+                    drawCircle(Color(0xFFF4FFB0).copy(alpha = a), 2.2f * d * p.sz, Offset(x * w, y * h))
+                }
+                else -> { // bubbles
+                    val y = 1f - ((p.y + t * 0.045f * p.sp) % 1f)
+                    val x = p.x + sin(t * 0.9f * p.sw + p.ph) * 0.03f
+                    val rr = 5f * d + 9f * d * p.sz
+                    drawCircle(Color.White.copy(alpha = 0.10f), rr, Offset(x * w, y * h))
+                    drawCircle(Color.White.copy(alpha = 0.45f), rr, Offset(x * w, y * h), style = androidx.compose.ui.graphics.drawscope.Stroke(1.5f * d))
+                }
+            }
         }
     }
 }

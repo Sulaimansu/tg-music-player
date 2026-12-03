@@ -116,8 +116,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     meId = mu?.id ?: 0L
                     if (mu != null) {
                         me.value = Me(("${mu.firstName} ${mu.lastName}").trim(), mu.usernames?.activeUsernames?.firstOrNull() ?: "", "", mu.profilePhoto?.big?.id ?: mu.profilePhoto?.small?.id ?: 0)
-                        val bio = ((c.getUserFullInfo(mu.id) as? TdlResult.Success)?.result?.bio?.text) ?: ""
-                        me.value = me.value?.copy(bio = bio)
+                        val fi = (c.getUserFullInfo(mu.id) as? TdlResult.Success)?.result
+                        val vid = (fi?.personalPhoto?.animation ?: fi?.photo?.animation ?: fi?.publicPhoto?.animation)?.file?.id ?: 0
+                        me.value = me.value?.copy(bio = fi?.bio?.text ?: "", videoId = vid)
                     }
                     if (Settings.autoSync.value) sync(full = false)
                     verifyDownloads()
@@ -390,6 +391,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 if (item.mediaId == t.key && i != p.currentMediaItemIndex) p.replaceMediaItem(i, withArtwork(item, art))
             }
         }
+    }
+
+    suspend fun filePath(fileId: Int): String? {
+        if (fileId == 0) return null
+        val r = c.downloadFile(fileId = fileId, priority = 8, offset = 0L, limit = 0L, synchronous = true)
+        return (r as? TdlResult.Success)?.result?.local?.path?.takeIf { it.isNotEmpty() }
     }
 
     suspend fun avatar(fileId: Int): ImageBitmap? {

@@ -72,4 +72,4 @@ class BotMsg(
     val date: Int,
 )
 
-data class Me(val name: String, val username: String, val bio: String, val photoId: Int)
+data class Me(val name: String, val username: String, val bio: String, val photoId: Int, val videoId: Int = 0)
