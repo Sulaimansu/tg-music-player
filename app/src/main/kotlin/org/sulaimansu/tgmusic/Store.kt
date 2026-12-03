@@ -29,6 +29,7 @@ object Settings {
     val lyricsOffsetMs = MutableStateFlow(0) // user tweak for synced lyrics, -1000..1000
     val showStory = MutableStateFlow(true) // avatar button in the library header
     val storyHidden = MutableStateFlow(setOf<String>()) // parts of the story card the user turned off
+    val artistSort = MutableStateFlow("name_asc") // name_asc, name_desc, count_desc, count_asc
     val rowSource = MutableStateFlow(false) // show the source chat on song rows
     val storyPulse = MutableStateFlow(true)
     val storyVideo = MutableStateFlow(true)
@@ -55,6 +56,7 @@ object Settings {
         onlineLookups.value = sp.getBoolean("online", true)
         lyricsOffsetMs.value = sp.getInt("lyroff", 0)
         showStory.value = sp.getBoolean("showstory", true)
+        artistSort.value = sp.getString("artsort", "name_asc") ?: "name_asc"
         rowSource.value = sp.getBoolean("rowsrc", false)
         storyPulse.value = sp.getBoolean("stpulse", true)
         storyVideo.value = sp.getBoolean("stvideo", true)
@@ -66,6 +68,7 @@ object Settings {
     fun setDynamic(v: Boolean) { dynamicColor.value = v; sp.edit().putBoolean("dynamic", v).apply() }
     fun setAmoled(v: Boolean) { amoled.value = v; sp.edit().putBoolean("amoled", v).apply() }
     fun setHideDuplicates(v: Boolean) { hideDuplicates.value = v; sp.edit().putBoolean("hidedup", v).apply() }
+    fun setArtistSort(v: String) { artistSort.value = v; sp.edit().putString("artsort", v).apply() }
     fun setRowSource(v: Boolean) { rowSource.value = v; sp.edit().putBoolean("rowsrc", v).apply() }
     fun setStoryPulse(v: Boolean) { storyPulse.value = v; sp.edit().putBoolean("stpulse", v).apply() }
     fun setStoryVideo(v: Boolean) { storyVideo.value = v; sp.edit().putBoolean("stvideo", v).apply() }
@@ -141,6 +144,23 @@ object Library {
         writeAtomic(name, a.toString())
     }
     fun setLiked(key: String, yes: Boolean) { liked.update { if (yes) it + key else it - key }; val s = liked.value; Thread { saveSet("liked.json", s) }.start() }
+    /** Artist merges chosen by the user: normalized artist name -> name to show. Applied when grouping, so re-indexing never undoes it. */
+    val artistAliases = MutableStateFlow<Map<String, String>>(emptyMap())
+    private fun saveAliases(m: Map<String, String>) {
+        val o = JSONObject()
+        for ((k, v) in m) o.put(k, v)
+        writeAtomic("artist_alias.json", o.toString())
+    }
+    fun mergeArtists(sourceKeys: Collection<String>, target: String) {
+        val m = artistAliases.value + sourceKeys.filter { it.isNotEmpty() && it != "\u0000" }.associateWith { target }
+        artistAliases.value = m
+        Thread { saveAliases(m) }.start()
+    }
+    fun unmergeArtists(sourceKeys: Collection<String>) {
+        val m = artistAliases.value - sourceKeys.toSet()
+        artistAliases.value = m
+        Thread { saveAliases(m) }.start()
+    }
     /** Play counts per song name key (the same song in several chats counts together). */
     val plays = MutableStateFlow<Map<String, Int>>(emptyMap())
     /** Plays of a song: counted under its name key (same song in several chats) and under its own track key (survives tag edits). */
@@ -199,6 +219,7 @@ object Library {
         for ((fn, flow) in listOf("liked.json" to liked, "saved.json" to saved, "hidden.json" to hidden, "downloaded.json" to downloaded)) {
             readJson(fn) { txt -> val a = JSONArray(txt); (0 until a.length()).map { a.getString(it) }.toSet() }?.let { flow.value = it }
         }
+        readJson("artist_alias.json") { txt -> val o = JSONObject(txt); o.keys().asSequence().associateWith { o.getString(it) } }?.let { artistAliases.value = it }
         readJson("plays.json") { txt -> val o = JSONObject(txt); o.keys().asSequence().associateWith { o.getInt(it) } }?.let { plays.value = it }
         sp.edit().putInt("schema", SCHEMA).apply()
     }

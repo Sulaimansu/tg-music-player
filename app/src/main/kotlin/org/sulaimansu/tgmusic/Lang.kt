@@ -115,6 +115,7 @@ private val ar: Map<String, String> = mapOf(
     "Tap the screen to hide the buttons before you record." to "المس الشاشة لتخفي الأزرار قبل التسجيل.",
     "Cover pulse" to "نبض الكوفر", "Animated profile photo" to "صورة البروفايل المتحركة", "Particles" to "الشظايا", "Off" to "إيقاف", "Embers" to "شرر", "Ash" to "رماد", "Snow" to "ثلج", "Fireflies" to "يراعات", "Bubbles" to "فقاعات",
     "Show source on song rows" to "إظهار المصدر في صفوف الأغاني", "Shows the chat or channel name under each song." to "يعرض اسم المحادثة أو القناة تحت كل أغنية.",
+    "Name Z-A" to "الاسم ي-أ", "Name A-Z" to "الاسم أ-ي", "Most songs" to "الأكثر أغاني", "Fewest songs" to "الأقل أغاني", "Unmerge" to "فك الدمج", "Merge" to "دمج", "Merge artists" to "دمج الفنانين", "Name to show" to "الاسم المعروض",
     "Roboto" to "Roboto",
 )
 

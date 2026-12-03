@@ -317,6 +317,24 @@ private fun groupNorm(list: List<Track>, unknown: String, sel: (Track) -> String
         Group(k, label, sortTracks(v, "title"))
     }
 
+private fun groupArtists(list: List<Track>): List<Group> {
+    val al = Library.artistAliases.value
+    val shown = al.values.associateBy { skey(it) }
+    val groups = list.groupBy { val k = skey(it.artist); val tg = al[k]; if (tg != null) skey(tg) else k.ifEmpty { "\u0000" } }.map { (k, v) ->
+        val label = if (k == "\u0000") "Unknown artist" else shown[k] ?: v.groupingBy { it.artist.trim() }.eachCount().entries
+            .sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenByDescending { e -> e.key.count { c -> c.isUpperCase() } })
+            .first().key
+        Group(k, label, sortTracks(v, "title"))
+    }
+    val unk = { g: Group -> g.key == "\u0000" }
+    return when (Settings.artistSort.value) {
+        "name_desc" -> groups.sortedWith(compareBy<Group> { unk(it) }.thenByDescending { it.label.lowercase() })
+        "count_desc" -> groups.sortedWith(compareBy<Group> { unk(it) }.thenByDescending { it.tracks.size }.thenBy { it.label.lowercase() })
+        "count_asc" -> groups.sortedWith(compareBy<Group> { unk(it) }.thenBy { it.tracks.size }.thenBy { it.label.lowercase() })
+        else -> groups.sortedWith(compareBy<Group> { unk(it) }.thenBy { it.label.lowercase() })
+    }
+}
+
 private data class Group(val key: String, val label: String, val tracks: List<Track>)
 
 private val monthKey = SimpleDateFormat("yyyy-MM", Locale.US)
@@ -330,7 +348,7 @@ fun sortTracks(list: List<Track>, order: String): List<Track> = when (order) {
 }
 
 private fun groupTracks(mode: String, list: List<Track>): List<Group> = when (mode) {
-    "artists" -> groupNorm(list, "Unknown artist") { it.artist }.sortedBy { it.label.lowercase() }
+    "artists" -> groupArtists(list)
     "albums" -> groupNorm(list, "Unknown album") { it.album }
         .sortedWith(compareBy({ it.key == "\u0000" }, { it.label.lowercase() }))
     "genres" -> groupNorm(list, "Unknown genre") { it.genre }
@@ -397,7 +415,9 @@ fun LibraryScreen(vm: AppViewModel, openSources: () -> Unit, openStory: () -> Un
         }
     }
     val filtered = listFor(mode)
-    val groups = remember(filtered, mode) { if (mode == "songs" || mode == "top" || mode == "recent") emptyList() else groupTracks(mode, filtered) }
+    val aliasesNow by Library.artistAliases.collectAsState()
+    val artSort by Settings.artistSort.collectAsState()
+    val groups = remember(filtered, mode, aliasesNow, artSort) { if (mode == "songs" || mode == "top" || mode == "recent") emptyList() else groupTracks(mode, filtered) }
 
     val focusMgr = androidx.compose.ui.platform.LocalFocusManager.current
     Column(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { focusMgr.clearFocus() } }) {
@@ -479,7 +499,7 @@ fun LibraryScreen(vm: AppViewModel, openSources: () -> Unit, openStory: () -> Un
         ) { page ->
             val m = modes[page]
             val filtered = listFor(m)
-            val groups = remember(filtered, m) { if (m == "songs" || m == "top" || m == "recent") emptyList() else groupTracks(m, filtered) }
+            val groups = remember(filtered, m, aliasesNow, artSort) { if (m == "songs" || m == "top" || m == "recent") emptyList() else groupTracks(m, filtered) }
             Box(Modifier.fillMaxSize()) {
             when {
                 sources.isEmpty() -> Center {
@@ -527,7 +547,7 @@ fun LibraryScreen(vm: AppViewModel, openSources: () -> Unit, openStory: () -> Un
                     TrackList(vm, filtered)
                 }
                 else -> Column(Modifier.fillMaxSize()) {
-                    LazyColumn(Modifier.fillMaxSize()) {
+                    if (m == "artists") ArtistGrid(vm, groups) { drill = it } else LazyColumn(Modifier.fillMaxSize()) {
                         items(groups, key = { it.key }) { g ->
                             Row(
                                 Modifier.fillMaxWidth().clickable { drill = g.key }.padding(horizontal = 16.dp, vertical = 10.dp),
@@ -547,6 +567,79 @@ fun LibraryScreen(vm: AppViewModel, openSources: () -> Unit, openStory: () -> Un
             }
             }
         }
+    }
+}
+
+@Composable
+private fun ArtistGrid(vm: AppViewModel, groups: List<Group>, open: (String) -> Unit) {
+    var sel by remember { mutableStateOf(setOf<String>()) }
+    var dialog by remember { mutableStateOf(false) }
+    var sortMenu by remember { mutableStateOf(false) }
+    val sort by Settings.artistSort.collectAsState()
+    BackHandler(enabled = sel.isNotEmpty()) { sel = emptySet() }
+    fun srcKeys(keys: Set<String>) = groups.filter { it.key in keys }.flatMap { g -> g.tracks.map { skey(it.artist) } }.filter { it.isNotEmpty() }.toSet()
+    Column(Modifier.fillMaxSize()) {
+        if (sel.isEmpty()) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(tr("${groups.size} artists"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                Box {
+                    TextButton(onClick = { sortMenu = true }) { Text(tr(when (sort) { "name_desc" -> "Name Z-A"; "count_desc" -> "Most songs"; "count_asc" -> "Fewest songs"; else -> "Name A-Z" })) }
+                    DropdownMenu(sortMenu, { sortMenu = false }) {
+                        listOf("name_asc" to "Name A-Z", "name_desc" to "Name Z-A", "count_desc" to "Most songs", "count_asc" to "Fewest songs").forEach { (k, l) ->
+                            DropdownMenuItem(text = { Text(tr(l)) }, onClick = { Settings.setArtistSort(k); sortMenu = false })
+                        }
+                    }
+                }
+            }
+        } else {
+            val merged = groups.any { it.key in sel && it.tracks.any { t -> skey(t.artist) != it.key } }
+            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = { sel = emptySet() }) { Icon(Ic.Close, "Cancel") }
+                Text(tr("${sel.size} selected"), Modifier.weight(1f))
+                if (merged) TextButton(onClick = { Library.unmergeArtists(srcKeys(sel)); sel = emptySet() }) { Text(tr("Unmerge")) }
+                if (sel.size >= 2) Button(onClick = { dialog = true }) { Text(tr("Merge")) }
+            }
+        }
+        androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
+            columns = androidx.compose.foundation.lazy.grid.GridCells.Adaptive(104.dp),
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(8.dp),
+        ) {
+            items(groups.size, key = { groups[it].key }) { i ->
+                val g = groups[i]
+                val on = g.key in sel
+                Column(
+                    Modifier.padding(4.dp).clip(RoundedCornerShape(18.dp))
+                        .background(if (on) MaterialTheme.colorScheme.primaryContainer else androidx.compose.ui.graphics.Color.Transparent)
+                        .combinedClickable(
+                            onClick = { if (sel.isNotEmpty()) sel = if (on) sel - g.key else sel + g.key else open(g.key) },
+                            onLongClick = { sel = if (on) sel - g.key else sel + g.key },
+                        ).padding(vertical = 10.dp, horizontal = 6.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Box(contentAlignment = Alignment.BottomEnd) {
+                        val coverId = g.tracks.firstOrNull { it.coverFileId != 0 }?.coverFileId ?: 0
+                        if (coverId != 0) Box(Modifier.size(84.dp).clip(CircleShape)) { Cover(vm, coverId, g.label, 84, 42) } else LetterBadge(g.label, 84)
+                        if (on) Icon(Ic.Check, null, Modifier.size(24.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary).padding(3.dp), tint = MaterialTheme.colorScheme.onPrimary)
+                    }
+                    Text(tr(g.label), Modifier.padding(top = 6.dp), maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium, style = MaterialTheme.typography.bodyMedium)
+                    Text(tr("${g.tracks.size} tracks"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+    }
+    if (dialog) {
+        val first = groups.filter { it.key in sel }.maxByOrNull { it.tracks.size }?.label ?: ""
+        var name by remember { mutableStateOf(first) }
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { dialog = false },
+            title = { Text(tr("Merge artists")) },
+            text = { OutlinedTextField(name, { name = it }, singleLine = true, label = { Text(tr("Name to show")) }) },
+            confirmButton = {
+                TextButton(enabled = name.isNotBlank(), onClick = { Library.mergeArtists(srcKeys(sel), name.trim()); sel = emptySet(); dialog = false }) { Text(tr("Merge")) }
+            },
+            dismissButton = { TextButton(onClick = { dialog = false }) { Text(tr("Cancel")) } },
+        )
     }
 }
 
