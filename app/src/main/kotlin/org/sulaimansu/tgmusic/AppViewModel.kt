@@ -139,7 +139,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 controller = ctl
                 ctl.addListener(object : Player.Listener {
                     override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) = refreshQueue()
-                    override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) = refreshQueue()
+                    override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) { refreshQueue(); prefillArtwork() }
                 })
                 refreshQueue()
             } catch (e: Exception) {
@@ -704,24 +704,79 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             )
             .build()
 
+    /** Small JPEG of the song's cover for the system media notification and lock screen. */
+    private suspend fun artworkBytes(t: Track): ByteArray? = withContext(Dispatchers.IO) {
+        runCatching {
+            var path = listOf("emb", "ext").map { coverFile(t.key, it) }.firstOrNull { it.exists() }?.path
+            if (path == null && t.coverFileId != 0) {
+                path = (c.downloadFile(fileId = t.coverFileId, priority = 4, offset = 0L, limit = 0L, synchronous = true) as? TdlResult.Success)
+                    ?.result?.local?.path?.takeIf { it.isNotEmpty() }
+            }
+            if (path == null) return@runCatching null
+            val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(path, o)
+            var s = 1
+            while (o.outWidth / (s * 2) >= 512 && o.outHeight / (s * 2) >= 512) s *= 2
+            val bmp = BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = s }) ?: return@runCatching null
+            val out = java.io.ByteArrayOutputStream()
+            bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, out)
+            out.toByteArray().takeIf { it.size < 400_000 }
+        }.getOrNull()
+    }
+
+    private fun withArtwork(item: MediaItem, bytes: ByteArray): MediaItem =
+        item.buildUpon().setMediaMetadata(
+            item.mediaMetadata.buildUpon().setArtworkData(bytes, MediaMetadata.PICTURE_TYPE_FRONT_COVER).build(),
+        ).build()
+
+    /** Gives the next queue items their cover (the current one already has it), without touching playback. */
+    private fun prefillArtwork() {
+        val p = controller ?: return
+        viewModelScope.launch {
+            val cur = p.currentMediaItemIndex
+            for (i in cur + 1..minOf(cur + 2, p.mediaItemCount - 1)) {
+                val item = p.getMediaItemAt(i)
+                if (item.mediaMetadata.artworkData != null) continue
+                val t = Library.tracks.value.firstOrNull { it.key == item.mediaId } ?: continue
+                val art = artworkBytes(t) ?: continue
+                if (i < p.mediaItemCount && p.getMediaItemAt(i).mediaId == item.mediaId && i != p.currentMediaItemIndex) {
+                    p.replaceMediaItem(i, withArtwork(item, art))
+                }
+            }
+        }
+    }
+
     fun playQueue(list: List<Track>, index: Int) {
         val p = controller ?: return
         if (index !in list.indices) return
-        p.setMediaItems(list.map { mediaItemOf(it) }, index, 0L)
-        p.prepare()
-        p.play()
+        viewModelScope.launch {
+            val art = kotlinx.coroutines.withTimeoutOrNull(1000) { artworkBytes(list[index]) }
+            val items = list.mapIndexed { i, t -> mediaItemOf(t).let { if (i == index && art != null) withArtwork(it, art) else it } }
+            p.setMediaItems(items, index, 0L)
+            p.prepare()
+            p.play()
+            prefillArtwork()
+        }
     }
 
     fun playNext(t: Track) {
         val p = controller ?: return
         if (p.mediaItemCount == 0) { playQueue(listOf(t), 0); return }
-        p.addMediaItem(p.currentMediaItemIndex + 1, mediaItemOf(t))
+        viewModelScope.launch {
+            val art = kotlinx.coroutines.withTimeoutOrNull(1000) { artworkBytes(t) }
+            val item = mediaItemOf(t)
+            p.addMediaItem(p.currentMediaItemIndex + 1, if (art != null) withArtwork(item, art) else item)
+        }
     }
 
     fun addToQueue(t: Track) {
         val p = controller ?: return
         if (p.mediaItemCount == 0) { playQueue(listOf(t), 0); return }
-        p.addMediaItem(mediaItemOf(t))
+        viewModelScope.launch {
+            val art = kotlinx.coroutines.withTimeoutOrNull(1000) { artworkBytes(t) }
+            val item = mediaItemOf(t)
+            p.addMediaItem(if (art != null) withArtwork(item, art) else item)
+        }
     }
 
     fun jumpTo(i: Int) {
