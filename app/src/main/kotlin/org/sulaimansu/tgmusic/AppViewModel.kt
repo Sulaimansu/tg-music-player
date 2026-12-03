@@ -160,8 +160,23 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private var plKey = ""
+    private var plMs = 0L
+    private var plCounted = false
+
     private fun refreshNowPlaying() {
         val p = controller ?: return
+        run {
+            val k = p.currentMediaItem?.mediaId.orEmpty()
+            if (k != plKey) { plKey = k; plMs = 0; plCounted = false }
+            if (p.isPlaying) plMs += 500
+            if (plCounted && p.currentPosition < 1500) { plCounted = false; plMs = 0 }
+            val dur = p.duration.coerceAtLeast(0L)
+            if (!plCounted && k.isNotEmpty() && plMs >= (if (dur in 1..59_999) dur / 2 else 30_000L)) {
+                plCounted = true
+                Library.tracks.value.firstOrNull { it.key == k }?.let { Library.addPlay(Dedupe.nameKeyOf(it)) }
+            }
+        }
         val item = p.currentMediaItem
         nowPlaying.value = NowPlaying(
             hasItem = item != null,

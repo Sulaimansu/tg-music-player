@@ -99,6 +99,19 @@ object Library {
         File(dir, name).writeText(a.toString())
     }
     fun setLiked(key: String, yes: Boolean) { liked.update { if (yes) it + key else it - key }; val s = liked.value; Thread { saveSet("liked.json", s) }.start() }
+    /** Play counts per song name key (the same song in several chats counts together). */
+    val plays = MutableStateFlow<Map<String, Int>>(emptyMap())
+    fun addPlay(nameKey: String) {
+        plays.update { it + (nameKey to ((it[nameKey] ?: 0) + 1)) }
+        val m = plays.value
+        Thread { savePlays(m) }.start()
+    }
+    @Synchronized
+    private fun savePlays(m: Map<String, Int>) {
+        val o = JSONObject()
+        for ((k, v) in m) o.put(k, v)
+        File(dir, "plays.json").writeText(o.toString())
+    }
     fun markSaved(key: String) { saved.update { it + key }; val s = saved.value; Thread { saveSet("saved.json", s) }.start() }
 
     fun hide(keys: Collection<String>) { hidden.update { it + keys }; Thread { saveHidden() }.start() }
@@ -143,6 +156,11 @@ object Library {
                     val a = JSONArray(f.readText())
                     flow.value = (0 until a.length()).map { a.getString(it) }.toSet()
                 }
+            }
+            val pf = File(dir, "plays.json")
+            if (pf.exists()) {
+                val o = JSONObject(pf.readText())
+                plays.value = o.keys().asSequence().associateWith { o.getInt(it) }
             }
             val hf = File(dir, "hidden.json")
             if (hf.exists()) {

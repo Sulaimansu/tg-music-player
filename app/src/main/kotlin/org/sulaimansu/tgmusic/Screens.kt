@@ -360,20 +360,30 @@ fun LibraryScreen(vm: AppViewModel, openSources: () -> Unit) {
     val hiddenNow by Library.hidden.collectAsState()
     var qd by remember { mutableStateOf(query) }
     LaunchedEffect(query) { if (query.isNotEmpty()) kotlinx.coroutines.delay(200); qd = query }
-    val filtered = remember(base, qd, mode, hiddenNow, likedOnly, likedNow) {
+    val playsNow by Library.plays.collectAsState()
+    val filtered = remember(base, qd, mode, hiddenNow, likedOnly, likedNow, playsNow) {
         val tokens = skey(qd).split(" ").filter { it.isNotEmpty() }
         // hidden songs drop out right away; the background rebuild catches up afterwards
         val v0 = if (hiddenNow.isEmpty()) base else base.filter { it.key !in hiddenNow }
         val visible = if (likedOnly) v0.filter { Dedupe.isLiked(it, likedNow) } else v0
-        if (tokens.isEmpty()) visible else {
-            val hit = visible.filter { t ->
+        val pool = when (mode) {
+            "recent" -> {
+                val since = (System.currentTimeMillis() / 1000L).toInt() - 24 * 3600
+                visible.filter { it.date >= since }.sortedByDescending { it.date }
+            }
+            "top" -> visible.filter { (playsNow[Dedupe.nameKeyOf(it)] ?: 0) > 0 }
+                .sortedByDescending { playsNow[Dedupe.nameKeyOf(it)] ?: 0 }.take(100)
+            else -> visible
+        }
+        if (tokens.isEmpty()) pool else {
+            val hit = pool.filter { t ->
                 val f = searchFields(mode, t).map { skey(it) }
                 tokens.all { tk -> f.any { it.contains(tk) } }
             }
             if (mode == "songs") hit.sortedBy { matchRank(tokens, it) } else hit
         }
     }
-    val groups = remember(filtered, mode) { if (mode == "songs") emptyList() else groupTracks(mode, filtered) }
+    val groups = remember(filtered, mode) { if (mode == "songs" || mode == "top" || mode == "recent") emptyList() else groupTracks(mode, filtered) }
 
     val focusMgr = androidx.compose.ui.platform.LocalFocusManager.current
     Column(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { focusMgr.clearFocus() } }) {
@@ -384,7 +394,7 @@ fun LibraryScreen(vm: AppViewModel, openSources: () -> Unit) {
             if (drill != null) IconButton(onClick = { drill = null }) { Icon(Ic.Back, "Back") }
             Text(
                 tr(drill?.let { d -> groups.firstOrNull { it.key == d }?.label ?: d } ?: when (mode) {
-                    "artists" -> "Artists"; "albums" -> "Albums"; "genres" -> "Genres"; "sources" -> "Sources"; "time" -> "Timeline"; else -> "Songs"
+                    "top" -> "Most played"; "recent" -> "Recent (24 h)"; "artists" -> "Artists"; "albums" -> "Albums"; "genres" -> "Genres"; "sources" -> "Sources"; "time" -> "Timeline"; else -> "Songs"
                 }),
                 style = MaterialTheme.typography.titleLarge,
                 maxLines = 1,
@@ -395,7 +405,7 @@ fun LibraryScreen(vm: AppViewModel, openSources: () -> Unit) {
             IconButton(onClick = { vm.sync(full = false) }) { Icon(Ic.Refresh, "Sync") }
         }
         if (drill == null) Row(Modifier.fillMaxWidth().padding(bottom = 2.dp), horizontalArrangement = Arrangement.Center) {
-            listOf("songs", "artists", "albums", "genres", "sources", "time").forEach { m ->
+            listOf("songs", "top", "recent", "artists", "albums", "genres", "sources", "time").forEach { m ->
                 Box(Modifier.padding(horizontal = 3.dp).size(if (m == mode) 7.dp else 5.dp).clip(CircleShape).background(if (m == mode) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant))
             }
         }
@@ -423,7 +433,7 @@ fun LibraryScreen(vm: AppViewModel, openSources: () -> Unit) {
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 listOf(
-                    "songs" to "Songs", "artists" to "Artists", "albums" to "Albums", "genres" to "Genres",
+                    "songs" to "Songs", "top" to "Most played", "recent" to "Recent", "artists" to "Artists", "albums" to "Albums", "genres" to "Genres",
                     "sources" to "Sources", "time" to "Timeline",
                 ).forEach { (k, l) ->
                     FilterChip(selected = mode == k, onClick = { mode = k }, label = { Text(tr(l)) })
@@ -445,7 +455,7 @@ fun LibraryScreen(vm: AppViewModel, openSources: () -> Unit) {
             error?.let { android.widget.Toast.makeText(ctx, tr(it), android.widget.Toast.LENGTH_SHORT).show(); vm.error.value = null }
         }
 
-        val modes = listOf("songs", "artists", "albums", "genres", "sources", "time")
+        val modes = listOf("songs", "top", "recent", "artists", "albums", "genres", "sources", "time")
         val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
         var swipeDx by remember { mutableStateOf(0f) }
         Box(Modifier.weight(1f).pointerInput(drill, mode, rtl) {
@@ -491,7 +501,7 @@ fun LibraryScreen(vm: AppViewModel, openSources: () -> Unit) {
                         TrackList(vm, g?.tracks.orEmpty())
                     }
                 }
-                mode == "songs" -> Column(Modifier.fillMaxSize()) {
+                mode == "songs" || mode == "top" || mode == "recent" -> Column(Modifier.fillMaxSize()) {
                     androidx.compose.animation.AnimatedVisibility(expanded) {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(tr("${filtered.size} tracks"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
