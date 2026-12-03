@@ -13,6 +13,7 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import dev.g000sha256.tdl.TdlResult
+import dev.g000sha256.tdl.dto.MessageAudio
 import kotlinx.coroutines.runBlocking
 import java.io.File
 import java.io.IOException
@@ -60,8 +61,14 @@ class MusicService : MediaSessionService() {
 class TgResolver : ResolvingDataSource.Resolver {
     override fun resolveDataSpec(dataSpec: DataSpec): DataSpec {
         if (dataSpec.uri.scheme != "tg") return dataSpec
-        val fileId = dataSpec.uri.lastPathSegment?.toIntOrNull()
-            ?: throw IOException("Bad track uri: ${dataSpec.uri}")
+        val seg = dataSpec.uri.pathSegments
+        val chatId = seg.getOrNull(0)?.toLongOrNull()
+        val messageId = seg.getOrNull(1)?.toLongOrNull()
+        if (chatId == null || messageId == null) throw IOException("Bad track uri: ${dataSpec.uri}")
+        val fileId = runBlocking {
+            val m = Tdl.client.getMessage(chatId = chatId, messageId = messageId)
+            ((m as? TdlResult.Success)?.result?.content as? MessageAudio)?.audio?.audio?.id
+        } ?: throw IOException("Track message not found")
         val result = runBlocking {
             Tdl.client.downloadFile(
                 fileId = fileId,

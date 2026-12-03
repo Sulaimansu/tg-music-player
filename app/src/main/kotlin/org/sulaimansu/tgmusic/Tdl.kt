@@ -17,6 +17,8 @@ import java.io.File
 object Tdl {
     val client: TdlClient by lazy { TdlClient.create() }
     val auth = MutableStateFlow<AuthorizationState?>(null)
+    /** Telegram chat folders: id to name. Updates have no replay, so this is filled from process start. */
+    val folders = MutableStateFlow<List<Pair<Int, String>>>(emptyList())
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var started = false
@@ -54,6 +56,11 @@ object Tdl {
                     }
                 }
                 auth.value = state
+            }
+        }
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            c.chatFoldersUpdates.collect { u ->
+                folders.value = u.chatFolders.map { it.id to it.name.text.text }
             }
         }
         scope.launch { c.setLogVerbosityLevel(newVerbosityLevel = 1) }
