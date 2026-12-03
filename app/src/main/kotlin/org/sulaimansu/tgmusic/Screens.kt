@@ -196,7 +196,7 @@ private data class Group(val key: String, val label: String, val tracks: List<Tr
 private val monthKey = SimpleDateFormat("yyyy-MM", Locale.US)
 private val monthLabel = SimpleDateFormat("MMMM yyyy", Locale.getDefault())
 
-private fun sortTracks(list: List<Track>, order: String): List<Track> = when (order) {
+fun sortTracks(list: List<Track>, order: String): List<Track> = when (order) {
     "date_asc" -> list.sortedBy { it.date }
     "title" -> list.sortedBy { it.title.lowercase() }
     "artist" -> list.sortedWith(compareBy({ it.artist.lowercase() }, { it.title.lowercase() }))
@@ -240,19 +240,13 @@ fun LibraryScreen(vm: AppViewModel, openSources: () -> Unit) {
     var sortMenu by remember { mutableStateOf(false) }
     BackHandler(enabled = drill != null) { drill = null }
 
-    val hiddenSet by Library.hidden.collectAsState()
-    val hideDup by Settings.hideDuplicates.collectAsState()
-    val filtered = remember(all, query, minDur, offline, downloaded, hiddenSet, hideDup) {
+    val base by vm.libraryBase.collectAsState()
+    val filtered = remember(base, query) {
         val q = query.trim().lowercase()
-        val base = all.filter { it.durationSec >= minDur || it.durationSec == 0 }
-            .filter { !offline || it.key in downloaded }
-        // copies in other sources are merged before searching so the text filter never splits a group
-        Dedupe.apply(base, downloaded, hiddenSet, hideDup).filter { it.durationSec >= minDur || it.durationSec == 0 }
-            .filter { !offline || it.key in downloaded }
-            .filter {
-                q.isEmpty() || it.title.lowercase().contains(q) || it.artist.lowercase().contains(q) ||
-                    it.chatTitle.lowercase().contains(q) || it.album.lowercase().contains(q)
-            }
+        if (q.isEmpty()) base else base.filter {
+            it.title.lowercase().contains(q) || it.artist.lowercase().contains(q) ||
+                it.chatTitle.lowercase().contains(q) || it.album.lowercase().contains(q)
+        }
     }
     val groups = remember(filtered, mode) { if (mode == "songs") emptyList() else groupTracks(mode, filtered) }
 
@@ -349,7 +343,7 @@ fun LibraryScreen(vm: AppViewModel, openSources: () -> Unit) {
                             }
                         }
                     }
-                    TrackList(vm, remember(filtered, sort) { sortTracks(filtered, sort) })
+                    TrackList(vm, filtered)
                 }
                 else -> Column(Modifier.fillMaxSize()) {
                     if (mode == "albums" || mode == "genres") {

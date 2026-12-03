@@ -43,6 +43,11 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.guava.await
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -51,6 +56,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val c get() = Tdl.client
 
     val tracks = Library.tracks
+    /** Filtered, merged and sorted song list, built off the main thread and kept across tab switches. */
+    val libraryBase = combine(
+        listOf(Library.tracks, Library.downloaded, Library.hidden, Settings.hideDuplicates,
+            Settings.minDuration, Settings.offlineMode, Settings.sortOrder),
+    ) { a ->
+        @Suppress("UNCHECKED_CAST")
+        val all = a[0] as List<Track>
+        val down = a[1] as Set<String>
+        val hid = a[2] as Set<String>
+        val minD = a[4] as Int
+        val off = a[5] as Boolean
+        val list = all.filter { (it.durationSec >= minD || it.durationSec == 0) && (!off || it.key in down) }
+        sortTracks(Dedupe.apply(list, down, hid, a[3] as Boolean), a[6] as String)
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, emptyList<Track>())
     val sources = Library.sources
 
     val chats = MutableStateFlow<List<ChatItem>>(emptyList())

@@ -23,10 +23,15 @@ object Dedupe {
         return x
     }
 
+    private val keyCache = java.util.concurrent.ConcurrentHashMap<String, Pair<String, String>>()
+
     private fun nameKey(t: Track): String {
-        val title = norm(t.title.ifBlank { "" })
-        val artist = norm(t.artist)
-        return "$title|$artist"
+        val raw = t.title + "\u0000" + t.artist
+        val c = keyCache[t.key]
+        if (c != null && c.first == raw) return c.second
+        val k = norm(t.title) + "|" + norm(t.artist)
+        keyCache[t.key] = raw to k
+        return k
     }
 
     private fun same(a: Track, b: Track): Boolean {
