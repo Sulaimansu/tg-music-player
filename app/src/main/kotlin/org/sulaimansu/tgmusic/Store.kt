@@ -71,8 +71,8 @@ object Library {
         File(dir, "hidden.json").writeText(a.toString())
     }
 
-    fun hide(keys: Collection<String>) { hidden.update { it + keys }; saveHidden() }
-    fun unhide(keys: Collection<String>) { hidden.update { it - keys.toSet() }; saveHidden() }
+    fun hide(keys: Collection<String>) { hidden.update { it + keys }; Thread { saveHidden() }.start() }
+    fun unhide(keys: Collection<String>) { hidden.update { it - keys.toSet() }; Thread { saveHidden() }.start() }
 
     fun init(ctx: Context) {
         dir = ctx.filesDir

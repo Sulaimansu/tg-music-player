@@ -59,9 +59,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.animation.togetherWith
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -98,15 +101,30 @@ fun MainScaffold(vm: AppViewModel) {
             },
         ) { pad ->
             Box(Modifier.padding(pad).fillMaxSize()) {
-                when (tab) {
-                    0 -> LibraryScreen(vm) { tab = 1 }
-                    1 -> SourcesScreen(vm)
-                    else -> SettingsScreen(vm)
+                androidx.compose.animation.AnimatedContent(
+                    targetState = tab,
+                    transitionSpec = {
+                        androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(160)) togetherWith
+                            androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(90))
+                    },
+                    label = "tabs",
+                ) { t ->
+                    when (t) {
+                        0 -> LibraryScreen(vm) { tab = 1 }
+                        1 -> SourcesScreen(vm)
+                        else -> SettingsScreen(vm)
+                    }
                 }
                 if (bot != null) BotScreen(vm, bot!!)
             }
         }
-        if (full) FullPlayer(vm, np) { full = false }
+        androidx.compose.animation.AnimatedVisibility(
+            visible = full,
+            enter = androidx.compose.animation.slideInVertically(androidx.compose.animation.core.tween(240)) { it / 3 } +
+                androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(240)),
+            exit = androidx.compose.animation.slideOutVertically(androidx.compose.animation.core.tween(200)) { it / 3 } +
+                androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(200)),
+        ) { FullPlayer(vm, np) { full = false } }
     }
 }
 
@@ -244,9 +262,12 @@ fun LibraryScreen(vm: AppViewModel, openSources: () -> Unit) {
     BackHandler(enabled = drill != null) { drill = null }
 
     val base by vm.libraryBase.collectAsState()
-    val filtered = remember(base, query) {
+    val hiddenNow by Library.hidden.collectAsState()
+    val filtered = remember(base, query, hiddenNow) {
         val q = query.trim().lowercase()
-        if (q.isEmpty()) base else base.filter {
+        // hidden songs drop out right away; the background rebuild catches up afterwards
+        val visible = if (hiddenNow.isEmpty()) base else base.filter { it.key !in hiddenNow }
+        if (q.isEmpty()) visible else visible.filter {
             it.title.lowercase().contains(q) || it.artist.lowercase().contains(q) ||
                 it.chatTitle.lowercase().contains(q) || it.album.lowercase().contains(q)
         }
@@ -420,7 +441,7 @@ private fun TrackList(vm: AppViewModel, list: List<Track>) {
             var menu by remember { mutableStateOf(false) }
             val isDown = t.key in downloaded
             Row(
-                Modifier.fillMaxWidth()
+                Modifier.fillMaxWidth().animateItem()
                     .combinedClickable(onClick = { vm.playQueue(list, i) }, onLongClick = { menu = true })
                     .padding(start = 16.dp, top = 6.dp, bottom = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -808,8 +829,13 @@ fun FullPlayer(vm: AppViewModel, np: NowPlaying, onClose: () -> Unit) {
                     Icon(Ic.Shuffle, "Shuffle", tint = if (np.shuffle) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 IconButton(onClick = { vm.previous() }, modifier = Modifier.size(56.dp)) { Icon(Ic.Prev, "Previous", modifier = Modifier.size(32.dp)) }
+                val playSrc = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+                val playPressed by playSrc.collectIsPressedAsState()
+                val playScale by androidx.compose.animation.core.animateFloatAsState(if (playPressed) 0.9f else 1f, androidx.compose.animation.core.tween(90), label = "press")
                 Box(
-                    Modifier.size(72.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary).clickable { vm.togglePlay() },
+                    Modifier.size(72.dp).graphicsLayer { scaleX = playScale; scaleY = playScale }.clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primary)
+                        .clickable(interactionSource = playSrc, indication = null) { vm.togglePlay() },
                     contentAlignment = Alignment.Center,
                 ) {
                     if (np.buffering && !np.isPlaying) CircularProgressIndicator(Modifier.size(32.dp), color = MaterialTheme.colorScheme.onPrimary)
