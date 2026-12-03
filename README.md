@@ -11,6 +11,15 @@ Kotlin, Jetpack Compose, TDLib (via tdl-coroutines) and Media3.
 - Background playback with a media notification (play/pause, next/previous, seek)
 - Tracks are downloaded with TDLib on demand and cached on the device
 
+## Online lookups (optional)
+
+A Settings switch ("Online lookups", on by default) controls two features:
+
+- **Genre**: filled in slowly in the background from [MusicBrainz](https://musicbrainz.org) (at most 1 request per second, answers cached on the device). Sent: song title and artist. MusicBrainz tags are community data under CC BY-NC-SA; this app is non-commercial.
+- **Lyrics**: fetched from [LRCLIB](https://lrclib.net) only when you open the lyrics view of a song, never automatically. Sent: title, artist, album and duration.
+
+Nothing else is sent, and requests carry the User-Agent `TGMusic/<version> (https://github.com/Sulaimansu/tg-music-player)`. Turn the switch off to disable all of it.
+
 ## Install
 
 Download the APK from the [Releases](../../releases) page.

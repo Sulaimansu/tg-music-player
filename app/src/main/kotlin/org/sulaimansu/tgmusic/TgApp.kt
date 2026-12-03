@@ -7,6 +7,7 @@ class TgApp : Application() {
         super.onCreate()
         Settings.init(this)
         Library.init(this)
+        Online.init(this)
         Tdl.start(this)
     }
 }

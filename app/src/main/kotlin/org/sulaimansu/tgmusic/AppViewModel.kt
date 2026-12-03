@@ -49,6 +49,9 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.sample
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.guava.await
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -100,6 +103,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     init {
         connectPlayer()
+        viewModelScope.launch(Dispatchers.IO) {
+            combine(Settings.onlineLookups, Library.tracks.map { it.size }.distinctUntilChanged()) { on, _ -> on }
+                .sample(3000)
+                .collectLatest { on -> if (on) genreLoop() }
+        }
         viewModelScope.launch {
             Tdl.auth.collect { st ->
                 if (st is AuthorizationStateReady) {
@@ -440,6 +448,45 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Re-check which indexed tracks are really stored on the device. */
+    /** Fills in missing genres from MusicBrainz, slowly (1 request per second), caching every answer. */
+    private suspend fun genreLoop() {
+        fun apply(key: String, g: String) {
+            Library.tracks.update { cur ->
+                cur.map { if (it.genre.isBlank() && Dedupe.nameKeyOf(it) == key) it.copy(genre = g) else it }
+            }
+            Library.dirty = true
+        }
+        // answers already cached from earlier runs
+        val todo = LinkedHashMap<String, Track>()
+        for (t in Library.tracks.value.sortedByDescending { it.date }) {
+            if (t.genre.isNotBlank() || t.title.isBlank()) continue
+            val k = Dedupe.nameKeyOf(t)
+            val c = Online.cachedGenre(k)
+            if (c == null) todo.putIfAbsent(k, t) else if (c.isNotEmpty()) apply(k, c)
+        }
+        var n = 0
+        for ((k, t) in todo) {
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+            while (true) {
+                try {
+                    val g = Online.lookupGenre(t.title, t.artist)
+                    Online.putGenre(k, g)
+                    if (g.isNotEmpty()) apply(k, g)
+                    break
+                } catch (_: RateLimited) {
+                    delay(60_000)
+                } catch (_: java.io.IOException) {
+                    delay(30_000)
+                } catch (e: org.json.JSONException) {
+                    Online.putGenre(k, "")
+                    break
+                }
+            }
+            if (++n % 10 == 0) Online.saveGenres()
+        }
+        Online.saveGenres()
+    }
+
     fun verifyDownloads() {
         viewModelScope.launch(Dispatchers.Default) {
             val found = HashSet<String>()

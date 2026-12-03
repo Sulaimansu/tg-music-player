@@ -25,6 +25,8 @@ object Dedupe {
 
     private val keyCache = java.util.concurrent.ConcurrentHashMap<String, Pair<String, String>>()
 
+    fun nameKeyOf(t: Track): String = nameKey(t)
+
     private fun nameKey(t: Track): String {
         val raw = t.title + "\u0000" + t.artist
         val c = keyCache[t.key]

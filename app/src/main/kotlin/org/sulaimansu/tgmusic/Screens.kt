@@ -22,6 +22,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -558,6 +561,7 @@ fun SettingsScreen(vm: AppViewModel) {
     val wifiOnly by Settings.wifiOnly.collectAsState()
     val checkUpd by Settings.checkUpdates.collectAsState()
     val hideDup by Settings.hideDuplicates.collectAsState()
+    val online by Settings.onlineLookups.collectAsState()
     val hiddenKeys by Library.hidden.collectAsState()
     var showHidden by remember { mutableStateOf(false) }
     val tracks by vm.tracks.collectAsState()
@@ -594,6 +598,7 @@ fun SettingsScreen(vm: AppViewModel) {
             listOf("0" to "Off", "30" to "30 s", "60" to "1 min", "120" to "2 min"),
             minDur.toString(),
         ) { Settings.setMinDuration(it.toInt()) }
+        SwitchRow("Online lookups", "Fill in genres (MusicBrainz) and fetch lyrics (LRCLIB). Sends only title, artist, album and duration.", online, true) { Settings.setOnlineLookups(it) }
         SwitchRow("Hide duplicates", "Show a song once when the same song is in several sources", hideDup, true) { Settings.setHideDuplicates(it) }
         Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick = { showHidden = true }) { Text("Hidden songs (${hiddenKeys.size})") }
@@ -741,20 +746,26 @@ fun MiniPlayer(vm: AppViewModel, np: NowPlaying, onOpen: () -> Unit) {
 fun FullPlayer(vm: AppViewModel, np: NowPlaying, onClose: () -> Unit) {
     var drag by remember { mutableStateOf<Float?>(null) }
     var showQueue by remember { mutableStateOf(false) }
+    var showLyrics by remember { mutableStateOf(false) }
     val tracks by vm.tracks.collectAsState()
     val queue by vm.queue.collectAsState()
     val cover = remember(np.key, tracks) { tracks.firstOrNull { it.key == np.key }?.coverFileId ?: 0 }
-    BackHandler(enabled = showQueue) { showQueue = false }
+    BackHandler(enabled = showQueue || showLyrics) { showQueue = false; showLyrics = false }
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onClose) { Icon(Ic.Down, "Close") }
                 Spacer(Modifier.weight(1f))
-                IconButton(onClick = { showQueue = !showQueue }) {
+                TextButton(onClick = { showLyrics = !showLyrics; showQueue = false }) {
+                    Text("Lyrics", color = if (showLyrics) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
+                }
+                IconButton(onClick = { showQueue = !showQueue; showLyrics = false }) {
                     Icon(Ic.Queue, "Queue", tint = if (showQueue) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
                 }
             }
-            if (showQueue) {
+            if (showLyrics) {
+                LyricsView(vm, np, Modifier.weight(1f).fillMaxWidth())
+            } else if (showQueue) {
                 Text("Queue  (${queue.size})", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(bottom = 8.dp))
                 LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
                     items(queue, key = { it.index.toString() + it.key }) { q ->
@@ -814,6 +825,55 @@ fun FullPlayer(vm: AppViewModel, np: NowPlaying, onClose: () -> Unit) {
                 }
             }
             Spacer(Modifier.height(24.dp))
+        }
+    }
+}
+
+
+@Composable
+fun LyricsView(vm: AppViewModel, np: NowPlaying, modifier: Modifier) {
+    val online by Settings.onlineLookups.collectAsState()
+    val tracks by vm.tracks.collectAsState()
+    val t = remember(np.key, tracks) { tracks.firstOrNull { it.key == np.key } }
+    // null = loading, Result.failure = error
+    val state by produceState<Result<LyricsResult?>?>(null, np.key, online) {
+        value = null
+        if (!online) return@produceState
+        value = withContext(Dispatchers.IO) {
+            runCatching {
+                Online.lookupLyrics(t?.title ?: np.title, t?.artist ?: np.artist, t?.album ?: "", t?.durationSec ?: (np.durationMs / 1000).toInt())
+            }
+        }
+    }
+    Box(modifier, contentAlignment = Alignment.Center) {
+        val r = state
+        when {
+            !online -> Text("Online lookups are off. Turn them on in Settings to fetch lyrics.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            r == null -> CircularProgressIndicator()
+            r.isFailure -> Text("Could not load lyrics (check the connection).", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            r.getOrNull() == null -> Text("No lyrics found for this song.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            else -> {
+                val l = r.getOrNull()!!
+                if (l.instrumental) Text("Instrumental", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                else if (l.synced.isNotEmpty()) {
+                    val cur = l.synced.indexOfLast { it.first <= np.positionMs }.coerceAtLeast(0)
+                    val ls = rememberLazyListState()
+                    LaunchedEffect(cur) { ls.animateScrollToItem((cur - 2).coerceAtLeast(0)) }
+                    LazyColumn(Modifier.fillMaxSize(), state = ls) {
+                        items(l.synced.size) { i ->
+                            Text(
+                                l.synced[i].second.ifBlank { "\u266A" },
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = if (i == cur) FontWeight.Bold else FontWeight.Normal,
+                                color = if (i == cur) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.fillMaxWidth().clickable { vm.seekTo(l.synced[i].first) }.padding(vertical = 8.dp),
+                            )
+                        }
+                    }
+                } else {
+                    Text(l.plain, Modifier.fillMaxSize().verticalScroll(rememberScrollState()), style = MaterialTheme.typography.bodyLarge)
+                }
+            }
         }
     }
 }
