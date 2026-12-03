@@ -29,6 +29,7 @@ object Settings {
     val lyricsOffsetMs = MutableStateFlow(0) // user tweak for synced lyrics, -1000..1000
     val showStory = MutableStateFlow(true) // avatar button in the library header
     val storyHidden = MutableStateFlow(setOf<String>()) // parts of the story card the user turned off
+    val rowSource = MutableStateFlow(false) // show the source chat on song rows
     val storyPulse = MutableStateFlow(true)
     val storyVideo = MutableStateFlow(true)
     val storyParticles = MutableStateFlow("off") // off, embers, ash, snow, fireflies, bubbles
@@ -54,6 +55,7 @@ object Settings {
         onlineLookups.value = sp.getBoolean("online", true)
         lyricsOffsetMs.value = sp.getInt("lyroff", 0)
         showStory.value = sp.getBoolean("showstory", true)
+        rowSource.value = sp.getBoolean("rowsrc", false)
         storyPulse.value = sp.getBoolean("stpulse", true)
         storyVideo.value = sp.getBoolean("stvideo", true)
         storyParticles.value = sp.getString("stpart", "off") ?: "off"
@@ -64,6 +66,7 @@ object Settings {
     fun setDynamic(v: Boolean) { dynamicColor.value = v; sp.edit().putBoolean("dynamic", v).apply() }
     fun setAmoled(v: Boolean) { amoled.value = v; sp.edit().putBoolean("amoled", v).apply() }
     fun setHideDuplicates(v: Boolean) { hideDuplicates.value = v; sp.edit().putBoolean("hidedup", v).apply() }
+    fun setRowSource(v: Boolean) { rowSource.value = v; sp.edit().putBoolean("rowsrc", v).apply() }
     fun setStoryPulse(v: Boolean) { storyPulse.value = v; sp.edit().putBoolean("stpulse", v).apply() }
     fun setStoryVideo(v: Boolean) { storyVideo.value = v; sp.edit().putBoolean("stvideo", v).apply() }
     fun setStoryParticles(v: String) { storyParticles.value = v; sp.edit().putString("stpart", v).apply() }

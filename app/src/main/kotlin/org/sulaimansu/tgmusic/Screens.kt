@@ -622,10 +622,11 @@ private fun TrackList(vm: AppViewModel, list: List<Track>) {
                         color = if (current) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                         fontWeight = FontWeight.Medium,
                     )
+                    val showSrc by Settings.rowSource.collectAsState()
                     Text(
                         run {
                             val src = Dedupe.sourcesOf(t)
-                            val where = if (src.size > 1) "${t.chatTitle} +${src.size - 1}" else t.chatTitle
+                            val where = if (!showSrc) "" else if (src.size > 1) "${t.chatTitle} +${src.size - 1}" else t.chatTitle
                             listOf(t.artist, t.album, where).filter { it.isNotBlank() }.distinct().joinToString("  \u2022  ")
                         },
                         style = MaterialTheme.typography.bodySmall,
@@ -803,6 +804,7 @@ fun SettingsScreen(vm: AppViewModel, openStorage: () -> Unit) {
 
         }
         if (stab == 1) Column {
+        run { val rs by Settings.rowSource.collectAsState(); SwitchRow("Show source on song rows", "Shows the chat or channel name under each song.", rs, true) { Settings.setRowSource(it) } }
         SectionTitle("Library")
         ChipRow(
             "Default sort",
