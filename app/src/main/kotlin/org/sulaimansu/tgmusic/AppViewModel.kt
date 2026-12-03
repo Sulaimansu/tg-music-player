@@ -302,7 +302,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * album cover Telegram provides, else (when online lookups are on) Cover Art Archive. Null if nothing
      * better than the list thumbnail exists.
      */
-    suspend fun bigCover(t: Track): ImageBitmap? {
+    suspend fun bigCover(t: Track, online: Boolean = true): ImageBitmap? {
         bigCache.get(t.key)?.let { return it }
         return withContext(Dispatchers.IO) {
             val emb = coverFile(t.key, "emb")
@@ -313,15 +313,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 val audio = (msg?.content as? dev.g000sha256.tdl.dto.MessageAudio)?.audio
                 val best = audio?.externalAlbumCovers?.maxByOrNull { it.width }
                 if (best != null) runCatching {
-                    val p = (c.downloadFile(fileId = best.file.id, priority = 2, offset = 0L, limit = 0L, synchronous = true) as? TdlResult.Success)
+                    val p = (c.downloadFile(fileId = best.file.id, priority = 16, offset = 0L, limit = 0L, synchronous = true) as? TdlResult.Success)
                         ?.result?.local?.path.orEmpty()
                     if (p.isNotEmpty()) java.io.File(p).copyTo(ext, overwrite = true)
                 }
             }
-            if (!emb.exists() && !ext.exists() && Settings.onlineLookups.value) {
+            if (!emb.exists() && !ext.exists() && online && Settings.onlineLookups.value) {
                 runCatching { Online.lookupCoverArt(t.title, t.artist)?.let { ext.writeBytes(it) } }
             }
-            val f = listOf(emb, ext).firstOrNull { it.exists() } ?: return@withContext null
+            // last resort: the very image the notification gets (Telegram's own thumbnail)
+            val f = listOf(emb, ext).firstOrNull { it.exists() }
+                ?: return@withContext artworkBytes(t)?.let { b -> BitmapFactory.decodeByteArray(b, 0, b.size)?.asImageBitmap() }
             decodeSampled(f, 1200)?.also { if (f == emb) bigCache.put(t.key, it) }
         }
     }
@@ -371,7 +373,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     suspend fun avatar(fileId: Int): ImageBitmap? {
         if (fileId == 0) return null
         avatars.get(fileId)?.let { return it }
-        val r = c.downloadFile(fileId = fileId, priority = 1, offset = 0L, limit = 0L, synchronous = true)
+        val r = c.downloadFile(fileId = fileId, priority = 8, offset = 0L, limit = 0L, synchronous = true)
         val path = (r as? TdlResult.Success)?.result?.local?.path?.takeIf { it.isNotEmpty() } ?: return null
         val bmp = withContext(Dispatchers.IO) { BitmapFactory.decodeFile(path) }?.asImageBitmap() ?: return null
         avatars.put(fileId, bmp)
@@ -750,7 +752,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         runCatching {
             var path = listOf("emb", "ext").map { coverFile(t.key, it) }.firstOrNull { it.exists() }?.path
             if (path == null && t.coverFileId != 0) {
-                path = (c.downloadFile(fileId = t.coverFileId, priority = 4, offset = 0L, limit = 0L, synchronous = true) as? TdlResult.Success)
+                path = (c.downloadFile(fileId = t.coverFileId, priority = 16, offset = 0L, limit = 0L, synchronous = true) as? TdlResult.Success)
                     ?.result?.local?.path?.takeIf { it.isNotEmpty() }
             }
             if (path == null) return@runCatching null

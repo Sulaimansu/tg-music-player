@@ -942,7 +942,7 @@ fun FullPlayer(vm: AppViewModel, np: NowPlaying, onClose: () -> Unit) {
                         // the embedded picture wins; it can be readable a few seconds into the stream
                         val e = runCatching { vm.embeddedCover(t) }.getOrNull()
                         if (e != null) { value = e; return@produceState }
-                        if (value == null) value = runCatching { vm.bigCover(t) }.getOrNull()
+                        if (value == null || tries == 3) value = runCatching { vm.bigCover(t, online = tries >= 3) }.getOrNull() ?: value
                         kotlinx.coroutines.delay(if (tries < 3) 1500L else 3000L)
                         tries++
                     }
@@ -1049,7 +1049,7 @@ fun LyricsView(vm: AppViewModel, np: NowPlaying, modifier: Modifier, compact: Bo
                         items(l.synced.size) { i ->
                             Text(
                                 l.synced[i].second.ifBlank { "\u266A" },
-                                style = MaterialTheme.typography.titleMedium,
+                                style = MaterialTheme.typography.titleMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Content, textAlign = androidx.compose.ui.text.style.TextAlign.Start),
                                 fontWeight = if (i == cur) FontWeight.Bold else FontWeight.Normal,
                                 color = if (i == cur) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.fillMaxWidth().clickable { vm.seekTo(l.synced[i].first) }.padding(vertical = 8.dp),
@@ -1057,7 +1057,14 @@ fun LyricsView(vm: AppViewModel, np: NowPlaying, modifier: Modifier, compact: Bo
                         }
                     }
                 } else {
-                    Text(l.plain, Modifier.fillMaxSize().verticalScroll(rememberScrollState()), style = MaterialTheme.typography.bodyLarge)
+                    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                        l.plain.split("\n").forEach { line ->
+                            Text(
+                                line.ifBlank { " " }, Modifier.fillMaxWidth(),
+                                style = MaterialTheme.typography.bodyLarge.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Content, textAlign = androidx.compose.ui.text.style.TextAlign.Start),
+                            )
+                        }
+                    }
                 }
             }
         }
