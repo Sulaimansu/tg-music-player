@@ -123,12 +123,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             if (ids == null) {
                 error.value = "Could not load chats"
             } else {
-                val items = ids.mapNotNull { id ->
-                    val chat = c.getChat(chatId = id).valueOrNull() ?: return@mapNotNull null
+                val items = mutableListOf<ChatItem>()
+                for (id in ids) {
+                    val chat = c.getChat(chatId = id).valueOrNull() ?: continue
                     when (val t = chat.type) {
-                        is ChatTypeSupergroup -> ChatItem(chat.id, chat.title, t.isChannel)
-                        is ChatTypeBasicGroup -> ChatItem(chat.id, chat.title, false)
-                        else -> null
+                        is ChatTypeSupergroup -> items.add(ChatItem(chat.id, chat.title, t.isChannel))
+                        is ChatTypeBasicGroup -> items.add(ChatItem(chat.id, chat.title, false))
+                        else -> {}
                     }
                 }
                 chats.value = items
