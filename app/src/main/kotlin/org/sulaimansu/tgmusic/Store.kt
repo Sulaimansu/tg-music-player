@@ -30,6 +30,7 @@ object Settings {
     val showStory = MutableStateFlow(true) // avatar button in the library header
     val storyHidden = MutableStateFlow(setOf<String>()) // parts of the story card the user turned off
     val artistSort = MutableStateFlow("name_asc") // name_asc, name_desc, count_desc, count_asc
+    val coverAccent = MutableStateFlow(true) // player controls take their color from the cover
     val rowSource = MutableStateFlow(false) // show the source chat on song rows
     val storyPulse = MutableStateFlow(true)
     val storyVideo = MutableStateFlow(true)
@@ -57,6 +58,7 @@ object Settings {
         lyricsOffsetMs.value = sp.getInt("lyroff", 0)
         showStory.value = sp.getBoolean("showstory", true)
         artistSort.value = sp.getString("artsort", "name_asc") ?: "name_asc"
+        coverAccent.value = sp.getBoolean("coveracc", true)
         rowSource.value = sp.getBoolean("rowsrc", false)
         storyPulse.value = sp.getBoolean("stpulse", true)
         storyVideo.value = sp.getBoolean("stvideo", true)
@@ -69,6 +71,7 @@ object Settings {
     fun setAmoled(v: Boolean) { amoled.value = v; sp.edit().putBoolean("amoled", v).commit() }
     fun setHideDuplicates(v: Boolean) { hideDuplicates.value = v; sp.edit().putBoolean("hidedup", v).commit() }
     fun setArtistSort(v: String) { artistSort.value = v; sp.edit().putString("artsort", v).commit() }
+    fun setCoverAccent(v: Boolean) { coverAccent.value = v; sp.edit().putBoolean("coveracc", v).commit() }
     fun setRowSource(v: Boolean) { rowSource.value = v; sp.edit().putBoolean("rowsrc", v).commit() }
     fun setStoryPulse(v: Boolean) { storyPulse.value = v; sp.edit().putBoolean("stpulse", v).commit() }
     fun setStoryVideo(v: Boolean) { storyVideo.value = v; sp.edit().putBoolean("stvideo", v).commit() }

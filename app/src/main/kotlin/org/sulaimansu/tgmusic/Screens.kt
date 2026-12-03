@@ -67,6 +67,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -910,6 +911,7 @@ fun SettingsScreen(vm: AppViewModel, openStorage: () -> Unit) {
         ChipRow("Language", listOf("system" to "System", "en" to "English", "ar" to "\u0627\u0644\u0639\u0631\u0628\u064A\u0629"), lang) { Settings.setLanguage(it) }
         ChipRow("Font", listOf("system" to "System", "cairo" to "Cairo", "tajawal" to "Tajawal"), fontSel) { Settings.setFont(it) }
         ChipRow("Font size", listOf("small" to "Small", "normal" to "Normal", "large" to "Large", "xl" to "Extra large"), fscale) { Settings.setFontScale(it) }
+        run { val ca by Settings.coverAccent.collectAsState(); SwitchRow("Colors from cover", "Player buttons and the story bars take an accent color from the song cover.", ca, true) { Settings.setCoverAccent(it) } }
         run { val ss by Settings.showStory.collectAsState(); SwitchRow("Story button", "Show your profile picture in the library header. It opens a card you can screen-record for a story.", ss, true) { Settings.setShowStory(it) } }
         SwitchRow(
             "Material You colors",
@@ -1109,6 +1111,22 @@ fun MiniPlayer(vm: AppViewModel, np: NowPlaying, onOpen: () -> Unit) {
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun FullPlayer(vm: AppViewModel, np: NowPlaying, onClose: () -> Unit) {
+    val on by Settings.coverAccent.collectAsState()
+    val a by vm.accent.collectAsState()
+    val cs = MaterialTheme.colorScheme
+    val target = if (on && a != null) a!! else cs.primary
+    val anim by androidx.compose.animation.animateColorAsState(target, androidx.compose.animation.core.tween(600), label = "accent")
+    val onc = if (anim.luminance() > 0.5f) androidx.compose.ui.graphics.Color.Black else androidx.compose.ui.graphics.Color.White
+    MaterialTheme(
+        colorScheme = cs.copy(
+            primary = anim, onPrimary = onc,
+            primaryContainer = androidx.compose.ui.graphics.lerp(cs.surface, anim, 0.3f), onPrimaryContainer = cs.onSurface,
+        ),
+    ) { FullPlayerBody(vm, np, onClose) }
+}
+
+@Composable
+private fun FullPlayerBody(vm: AppViewModel, np: NowPlaying, onClose: () -> Unit) {
     var drag by remember { mutableStateOf<Float?>(null) }
     var pendingSeek by remember { mutableStateOf<Float?>(null) }
     var showQueue by remember { mutableStateOf(false) }
@@ -1141,6 +1159,9 @@ fun FullPlayer(vm: AppViewModel, np: NowPlaying, onClose: () -> Unit) {
             }.getOrNull()
         }
     }
+    val darkTheme = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val acc = remember(blurBg, darkTheme) { blurBg?.let { accentFrom(it, darkTheme) } }
+    LaunchedEffect(acc) { vm.accent.value = acc }
     val cfg = androidx.compose.ui.platform.LocalConfiguration.current
     val side = minOf(cfg.screenWidthDp - 32, (cfg.screenHeightDp * 0.46f).toInt())
     var dragY by remember { mutableStateOf(0f) }

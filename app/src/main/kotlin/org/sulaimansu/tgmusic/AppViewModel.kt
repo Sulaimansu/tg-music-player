@@ -100,6 +100,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val chatCache = HashMap<Long, ChatItem>()
     private var meId = 0L
     val me = MutableStateFlow<Me?>(null)
+    val accent = MutableStateFlow<androidx.compose.ui.graphics.Color?>(null)
     private val avatars = LruCache<Int, ImageBitmap>(300)
 
     init {

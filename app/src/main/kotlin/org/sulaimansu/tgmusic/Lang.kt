@@ -119,6 +119,7 @@ private val ar: Map<String, String> = mapOf(
     "Playlists" to "قوائم التشغيل", "Playlist name" to "اسم القائمة", "New playlist" to "قائمة جديدة", "Create" to "إنشاء", "Add to playlist" to "إضافة إلى قائمة تشغيل", "Rename playlist" to "إعادة تسمية القائمة", "Save" to "حفظ", "Delete playlist" to "حذف القائمة", "The songs stay in your library." to "الأغاني تبقى في مكتبتك.",
     "Empty playlist. Select songs in a list and choose Add to playlist." to "القائمة فارغة. حدد أغاني من أي قائمة واختر إضافة إلى قائمة تشغيل.", "No playlists yet" to "لا توجد قوائم تشغيل بعد",
     "Remove" to "إزالة", "Remove from playlist" to "إزالة من القائمة", "Move up" to "تحريك للأعلى", "Move down" to "تحريك للأسفل", "All" to "الكل", "Hide" to "إخفاء", "Rename" to "إعادة تسمية", "Delete" to "حذف", "Play" to "تشغيل",
+    "Colors from cover" to "ألوان من الكوفر", "Player buttons and the story bars take an accent color from the song cover." to "أزرار المشغل وأعمدة الستوري تأخذ لوناً من كوفر الأغنية.",
     "Roboto" to "Roboto",
 )
 

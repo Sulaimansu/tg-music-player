@@ -110,6 +110,9 @@ fun StoryScreen(vm: AppViewModel, np: NowPlaying, onClose: () -> Unit) {
             }.getOrNull()
         }
     }
+    val accOn by Settings.coverAccent.collectAsState()
+    val accRaw = remember(blurBg) { blurBg?.let { accentFrom(it, true) } }
+    val accent by androidx.compose.animation.animateColorAsState(if (accOn && accRaw != null) accRaw else Color.White, tween(600), label = "sacc")
     val pos by produceState(0L, np.key) { while (true) { value = vm.position(); delay(100) } }
     val cfg = LocalConfiguration.current
     val side = minOf(cfg.screenWidthDp - 64, (cfg.screenHeightDp * 0.34f).toInt()).coerceAtLeast(120)
@@ -198,11 +201,11 @@ fun StoryScreen(vm: AppViewModel, np: NowPlaying, onClose: () -> Unit) {
                         LyricsView(vm, np, Modifier.fillMaxWidth().height(96.dp).padding(top = 8.dp), compact = true)
                     } else Spacer(Modifier.height(16.dp))
                     if ("viz" !in hidden) {
-                        Visualizer(np, pos, Modifier.fillMaxWidth().height(56.dp).padding(top = 8.dp))
+                        Visualizer(np, pos, accent, Modifier.fillMaxWidth().height(56.dp).padding(top = 8.dp))
                     } else {
                         val f = if (np.durationMs > 0) (pos.toFloat() / np.durationMs).coerceIn(0f, 1f) else 0f
                         Box(Modifier.fillMaxWidth().padding(top = 16.dp).height(4.dp).clip(CircleShape).background(Color(0x40FFFFFF))) {
-                            Box(Modifier.fillMaxWidth(f).fillMaxSize().clip(CircleShape).background(Color.White))
+                            Box(Modifier.fillMaxWidth(f).fillMaxSize().clip(CircleShape).background(accent))
                         }
                     }
                     if ("time" !in hidden) {
@@ -264,7 +267,7 @@ private fun fmtMs(ms: Long): String { val s = (ms / 1000).coerceAtLeast(0); retu
 
 /** Bars driven by the real audio spectrum (decoded PCM, no microphone). Falls back to a gentle animation when no audio data arrives. Played bars are bright, so it doubles as the progress line. */
 @Composable
-private fun Visualizer(np: NowPlaying, pos: Long, modifier: Modifier) {
+private fun Visualizer(np: NowPlaying, pos: Long, accent: Color, modifier: Modifier) {
     val n = 44
     val vals = remember { FloatArray(n) }
     var tick by remember { mutableStateOf(0L) }
@@ -307,7 +310,7 @@ private fun Visualizer(np: NowPlaying, pos: Long, modifier: Modifier) {
             val h = (0.06f + 0.94f * vals[i]).coerceIn(0.06f, 1f) * size.height
             val played = (i + 0.5f) / n <= frac
             drawRoundRect(
-                color = if (played) Color.White else Color(0x55FFFFFF),
+                color = if (played) accent else Color(0x55FFFFFF),
                 topLeft = Offset(i * (w + gap), (size.height - h) / 2f),
                 size = Size(w, h),
                 cornerRadius = CornerRadius(w / 2f, w / 2f),
