@@ -61,7 +61,7 @@ private val ar: Map<String, String> = mapOf(
     "No hidden songs" to "لا توجد أغانٍ مخفية", "Show" to "إظهار",
     "Sync on start" to "المزامنة عند التشغيل",
     "Check the chosen sources for new tracks when the app opens" to "فحص المصادر المختارة بحثاً عن أغانٍ جديدة عند فتح التطبيق",
-    "Sync now" to "زامن الآن", "Rebuild index" to "إعادة بناء الفهرس", "Clear index" to "مسح الفهرس",
+    "Sync now" to "زامن الآن", "Rebuild index" to "إعادة بناء الفهرس", "Clear index" to "مسح الفهرس", "Clear fetched covers" to "مسح الأغلفة المحمّلة",
     "Offline" to "بدون إنترنت", "Offline mode" to "وضع عدم الاتصال",
     "Only show tracks stored on this device" to "عرض الأغاني المخزنة على هذا الجهاز فقط",
     "Download on Wi-Fi only" to "التحميل عبر Wi-Fi فقط",

@@ -122,15 +122,30 @@ object Online {
         return ""
     }
 
-    /** Front cover (500 px) from the Cover Art Archive for the MusicBrainz match of this song, or null. */
+    private fun norm(x: String) = x.lowercase().replace(Regex("""\(.*?\)|\[.*?\]"""), " ").replace(Regex("""[^\p{L}\p{N}]+"""), " ").trim()
+
+    /**
+     * Front cover (500 px) from the Cover Art Archive, only for a strict match: the recording title must equal
+     * the song title and the artist credit must contain the song artist. No artist or no match gives null.
+     */
     fun lookupCoverArt(title: String, artist: String): ByteArray? {
         val a = lucene(artist)
-        val q = "recording:\"${lucene(title)}\"" + if (a.isNotEmpty()) " AND artist:\"$a\"" else ""
-        val body = http("https://musicbrainz.org/ws/2/recording?query=${enc(q)}&fmt=json&limit=3", 1100) ?: return null
+        val nt = norm(title); val na = norm(artist)
+        if (a.isEmpty() || nt.isEmpty() || na.isEmpty()) return null
+        val q = "recording:\"${lucene(title)}\" AND artist:\"$a\""
+        val body = http("https://musicbrainz.org/ws/2/recording?query=${enc(q)}&fmt=json&limit=5", 1100) ?: return null
         val recs = JSONObject(body).optJSONArray("recordings") ?: return null
         for (i in 0 until recs.length()) {
             val r = recs.getJSONObject(i)
-            if (r.optInt("score", 0) < 90) continue
+            if (r.optInt("score", 0) < 95) continue
+            if (norm(r.optString("title")) != nt) continue
+            val ac = r.optJSONArray("artist-credit") ?: continue
+            var ok = false
+            for (k in 0 until ac.length()) {
+                val n = norm(ac.getJSONObject(k).optJSONObject("artist")?.optString("name").orEmpty())
+                if (n.isNotEmpty() && (n == na || na.contains(n) || n.contains(na))) ok = true
+            }
+            if (!ok) continue
             val rels = r.optJSONArray("releases") ?: continue
             for (j in 0 until minOf(rels.length(), 3)) {
                 val id = rels.getJSONObject(j).optString("id")

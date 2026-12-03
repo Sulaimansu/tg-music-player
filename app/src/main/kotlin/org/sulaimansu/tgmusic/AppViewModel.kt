@@ -316,7 +316,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     suspend fun cachedCover(key: String): ImageBitmap? {
         listCovers.get(key)?.let { return it }
         return withContext(Dispatchers.IO) {
-            val f = listOf("emb", "ext").map { coverFile(key, it) }.firstOrNull { it.exists() } ?: return@withContext null
+            val f = listOf("emb", "ext", "onl").map { coverFile(key, it) }.firstOrNull { it.exists() } ?: return@withContext null
             decodeSampled(f, 160)?.also { listCovers.put(key, it) }
         }
     }
@@ -331,6 +331,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         return withContext(Dispatchers.IO) {
             val emb = coverFile(t.key, "emb")
             val ext = coverFile(t.key, "ext")
+            val onl = coverFile(t.key, "onl")
             val msg = (c.getMessage(chatId = t.chatId, messageId = t.messageId) as? TdlResult.Success)?.result
             if (!emb.exists()) extractEmbedded(t, emb)
             if (!emb.exists() && !ext.exists()) {
@@ -342,13 +343,24 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     if (p.isNotEmpty()) java.io.File(p).copyTo(ext, overwrite = true)
                 }
             }
-            if (!emb.exists() && !ext.exists() && online && Settings.onlineLookups.value) {
-                runCatching { Online.lookupCoverArt(t.title, t.artist)?.let { ext.writeBytes(it) } }
+            if (!emb.exists() && !ext.exists() && !onl.exists() && online && Settings.onlineLookups.value) {
+                runCatching { Online.lookupCoverArt(t.title, t.artist)?.let { onl.writeBytes(it) } }
             }
             // last resort: the very image the notification gets (Telegram's own thumbnail)
-            val f = listOf(emb, ext).firstOrNull { it.exists() }
+            val f = listOf(emb, ext, onl).firstOrNull { it.exists() }
                 ?: return@withContext artworkBytes(t)?.let { b -> BitmapFactory.decodeByteArray(b, 0, b.size)?.asImageBitmap() }
             decodeSampled(f, 1200)?.also { if (f == emb) bigCache.put(t.key, it) }
+        }
+    }
+
+    /** Deletes covers that were fetched (Telegram external or online) so they are looked up again; embedded art stays. */
+    fun clearFetchedCovers() {
+        viewModelScope.launch(Dispatchers.IO) {
+            coverDir.listFiles()?.forEach { f ->
+                val n = f.name
+                if (n.endsWith("_ext.jpg") || n.endsWith("_onl.jpg") || (n.startsWith("n_") && !n.endsWith("_e.jpg"))) f.delete()
+            }
+            bigCache.evictAll(); listCovers.evictAll()
         }
     }
 
@@ -780,7 +792,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Small JPEG of the song's cover for the system media notification and lock screen. */
     private suspend fun artworkBytes(t: Track): ByteArray? = withContext(Dispatchers.IO) {
         runCatching {
-            var path = listOf("emb", "ext").map { coverFile(t.key, it) }.firstOrNull { it.exists() }?.path
+            var path = listOf("emb", "ext", "onl").map { coverFile(t.key, it) }.firstOrNull { it.exists() }?.path
             if (path == null && t.coverFileId != 0) {
                 path = (c.downloadFile(fileId = t.coverFileId, priority = 16, offset = 0L, limit = 0L, synchronous = true) as? TdlResult.Success)
                     ?.result?.local?.path?.takeIf { it.isNotEmpty() }
@@ -802,7 +814,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * Binder on every queue update and can exceed its 1 MB limit, which freezes controller state (next/previous).
      */
     private suspend fun artworkFile(t: Track): android.net.Uri? = withContext(Dispatchers.IO) {
-        val kind = if (coverFile(t.key, "emb").exists()) "e" else if (coverFile(t.key, "ext").exists()) "x" else "t"
+        val kind = if (coverFile(t.key, "emb").exists()) "e" else if (coverFile(t.key, "ext").exists()) "x" else if (coverFile(t.key, "onl").exists()) "o" else "t"
         val f = java.io.File(coverDir, "n_" + t.key.replace(':', '_') + "_$kind.jpg")
         if (f.exists() && f.length() > 0) return@withContext android.net.Uri.fromFile(f)
         val b = artworkBytes(t) ?: return@withContext null

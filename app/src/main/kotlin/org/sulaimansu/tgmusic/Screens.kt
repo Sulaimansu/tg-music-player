@@ -980,6 +980,7 @@ fun SettingsScreen(vm: AppViewModel, openStorage: () -> Unit) {
             OutlinedButton(onClick = { vm.sync(full = false) }) { Text(tr("Sync now")) }
             OutlinedButton(onClick = { vm.rebuildIndex() }) { Text(tr("Rebuild index")) }
             OutlinedButton(onClick = { vm.clearIndex() }) { Text(tr("Clear index")) }
+            OutlinedButton(onClick = { vm.clearFetchedCovers() }) { Text(tr("Clear fetched covers")) }
         }
 
         }
