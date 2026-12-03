@@ -110,7 +110,10 @@ private val ar: Map<String, String> = mapOf(
     "Saved songs are copies in Downloads/RythmGram and use extra storage. Deleting from cache keeps those copies." to
         "الأغاني المحفوظة نسخ في Downloads/RythmGram وتستهلك مساحة إضافية. الحذف من الذاكرة المؤقتة يُبقي هذه النسخ.", "Font" to "الخط", "Font size" to "حجم الخط",
     "Small" to "صغير", "Normal" to "عادي", "Large" to "كبير", "Extra large" to "كبير جداً",
-    "Roboto" to "Roboto", "Open source: github.com/Sulaimansu/tg-music-player" to "مفتوح المصدر: github.com/Sulaimansu/tg-music-player",
+    "Story button" to "زر الستوري", "Show your profile picture in the library header. It opens a card you can screen-record for a story." to "يعرض صورة حسابك في أعلى المكتبة. يفتح بطاقة تصورها فيديو للستوري.",
+    "Show on the card" to "أظهر على البطاقة", "Profile" to "الحساب", "Bio" to "البايو", "Lyrics" to "الكلمات", "Visualizer" to "المؤثر البصري", "Time" to "الوقت", "App name" to "اسم التطبيق",
+    "Tap the screen to hide the buttons before you record." to "المس الشاشة لتخفي الأزرار قبل التسجيل.",
+    "Roboto" to "Roboto",
 )
 
 private val rules: List<Pair<Regex, String>> = listOf(

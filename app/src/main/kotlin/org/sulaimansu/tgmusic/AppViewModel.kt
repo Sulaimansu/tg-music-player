@@ -99,6 +99,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private var botJob: Job? = null
     private val chatCache = HashMap<Long, ChatItem>()
     private var meId = 0L
+    val me = MutableStateFlow<Me?>(null)
     private val avatars = LruCache<Int, ImageBitmap>(300)
 
     init {
@@ -111,7 +112,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             Tdl.auth.collect { st ->
                 if (st is AuthorizationStateReady) {
-                    meId = (c.getMe() as? TdlResult.Success)?.result?.id ?: 0L
+                    val mu = (c.getMe() as? TdlResult.Success)?.result
+                    meId = mu?.id ?: 0L
+                    if (mu != null) {
+                        me.value = Me(("${mu.firstName} ${mu.lastName}").trim(), mu.usernames?.activeUsernames?.firstOrNull() ?: "", "", mu.profilePhoto?.big?.id ?: mu.profilePhoto?.small?.id ?: 0)
+                        val bio = ((c.getUserFullInfo(mu.id) as? TdlResult.Success)?.result?.bio?.text) ?: ""
+                        me.value = me.value?.copy(bio = bio)
+                    }
                     if (Settings.autoSync.value) sync(full = false)
                     verifyDownloads()
                 }

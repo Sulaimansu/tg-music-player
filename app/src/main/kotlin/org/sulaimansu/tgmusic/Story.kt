@@ -1,0 +1,247 @@
+package org.sulaimansu.tgmusic
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.sin
+import kotlinx.coroutines.delay
+
+private val STORY_PARTS = listOf(
+    "profile" to "Profile", "bio" to "Bio", "lyrics" to "Lyrics",
+    "viz" to "Visualizer", "time" to "Time", "name" to "App name",
+)
+
+/** Full screen "story" card meant for screen recording: profile, cover, lyrics line and an animated progress visualizer. */
+@Composable
+fun StoryScreen(vm: AppViewModel, np: NowPlaying, onClose: () -> Unit) {
+    val hidden by Settings.storyHidden.collectAsState()
+    val me by vm.me.collectAsState()
+    val tracks by vm.tracks.collectAsState()
+    var chrome by remember { mutableStateOf(true) }
+    var panel by remember { mutableStateOf(false) }
+    var touch by remember { mutableStateOf(0) }
+    // controls fade away after a few seconds so the recording is clean; a tap brings them back
+    LaunchedEffect(touch, panel) {
+        if (chrome && !panel) { delay(3500); chrome = false }
+    }
+    BackHandler { if (panel) panel = false else onClose() }
+    val t = remember(np.key, tracks) { tracks.firstOrNull { it.key == np.key } }
+    val bigBmp by produceState<ImageBitmap?>(null, np.key) {
+        val tr = t ?: return@produceState
+        var tries = 0
+        while (tries < 12) {
+            val e = runCatching { vm.embeddedCover(tr) }.getOrNull()
+            if (e != null) { value = e; return@produceState }
+            if (value == null || tries == 3) value = runCatching { vm.bigCover(tr, online = tries >= 3) }.getOrNull() ?: value
+            delay(if (tries < 3) 1500L else 3000L)
+            tries++
+        }
+    }
+    val bb = bigBmp
+    val blurBg = remember(bb) {
+        bb?.let {
+            runCatching {
+                val mid = android.graphics.Bitmap.createScaledBitmap(it.asAndroidBitmap(), 120, 120, true)
+                android.graphics.Bitmap.createScaledBitmap(mid, 20, 20, true).asImageBitmap()
+            }.getOrNull()
+        }
+    }
+    val pos by produceState(0L, np.key) { while (true) { value = vm.position(); delay(100) } }
+    val cfg = LocalConfiguration.current
+    val side = minOf(cfg.screenWidthDp - 64, (cfg.screenHeightDp * 0.34f).toInt()).coerceAtLeast(120)
+    val breathe by rememberInfiniteTransition(label = "br").animateFloat(
+        1f, 1.03f, infiniteRepeatable(tween(2600), RepeatMode.Reverse), label = "breathe",
+    )
+    MaterialTheme(colorScheme = darkColorScheme(primary = Color.White, onBackground = Color.White, onSurfaceVariant = Color(0xCCFFFFFF), background = Color(0xFF101014))) {
+        Surface(Modifier.fillMaxSize().clickable(indication = null, interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }) {
+            if (panel) panel = false else { chrome = !chrome; touch++ }
+        }, color = Color(0xFF101014)) {
+            Box(Modifier.fillMaxSize()) {
+                androidx.compose.animation.Crossfade(blurBg, animationSpec = tween(700), label = "sbg") { bg ->
+                    if (bg != null) Image(bg, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, filterQuality = androidx.compose.ui.graphics.FilterQuality.Medium)
+                }
+                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0x99000000), Color(0x55000000), Color(0xCC000000)))))
+                Column(
+                    Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = 28.dp, vertical = 20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    val m = me
+                    if ("profile" !in hidden && m != null) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(58.dp).clip(CircleShape).background(Color(0x33FFFFFF)), contentAlignment = Alignment.Center) {
+                                SourceAvatar(vm, m.photoId, m.name, 52)
+                            }
+                            Spacer(Modifier.size(12.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(m.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                if (m.username.isNotEmpty()) Text("@" + m.username, style = MaterialTheme.typography.bodyMedium, color = Color(0xCCFFFFFF), maxLines = 1)
+                            }
+                        }
+                        if ("bio" !in hidden && m.bio.isNotBlank()) {
+                            Text(
+                                m.bio, Modifier.fillMaxWidth().padding(top = 10.dp),
+                                style = MaterialTheme.typography.bodySmall.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Content),
+                                color = Color(0xB3FFFFFF), maxLines = 3, overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    Spacer(Modifier.weight(1f))
+                    Box(
+                        Modifier.size(side.dp).graphicsLayer { val s = if (np.isPlaying) breathe else 1f; scaleX = s; scaleY = s }
+                            .shadow(28.dp, RoundedCornerShape(28.dp), ambientColor = Color.Black, spotColor = Color.Black)
+                            .clip(RoundedCornerShape(28.dp)).background(Color(0x33FFFFFF)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        androidx.compose.animation.Crossfade(bb, animationSpec = tween(500), label = "scov") { b ->
+                            if (b != null) Image(b, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                            else Icon(Ic.Library, null, Modifier.size(64.dp), tint = Color(0x99FFFFFF))
+                        }
+                    }
+                    Spacer(Modifier.height(22.dp))
+                    Text(
+                        np.title, Modifier.fillMaxWidth(), textAlign = TextAlign.Center,
+                        style = MaterialTheme.typography.headlineSmall.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Content, textAlign = TextAlign.Center),
+                        fontWeight = FontWeight.Bold, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    )
+                    if (np.artist.isNotBlank()) Text(
+                        np.artist, Modifier.fillMaxWidth().padding(top = 4.dp), textAlign = TextAlign.Center,
+                        style = MaterialTheme.typography.bodyLarge.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Content, textAlign = TextAlign.Center),
+                        color = Color(0xCCFFFFFF), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                    if ("lyrics" !in hidden) {
+                        LyricsView(vm, np, Modifier.fillMaxWidth().height(96.dp).padding(top = 8.dp), compact = true)
+                    } else Spacer(Modifier.height(16.dp))
+                    if ("viz" !in hidden) {
+                        Visualizer(np, pos, Modifier.fillMaxWidth().height(56.dp).padding(top = 8.dp))
+                    } else {
+                        val f = if (np.durationMs > 0) (pos.toFloat() / np.durationMs).coerceIn(0f, 1f) else 0f
+                        Box(Modifier.fillMaxWidth().padding(top = 16.dp).height(4.dp).clip(CircleShape).background(Color(0x40FFFFFF))) {
+                            Box(Modifier.fillMaxWidth(f).fillMaxSize().clip(CircleShape).background(Color.White))
+                        }
+                    }
+                    if ("time" !in hidden) {
+                        Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text(fmtMs(pos), style = MaterialTheme.typography.labelMedium, color = Color(0xB3FFFFFF))
+                            Text(fmtMs(np.durationMs), style = MaterialTheme.typography.labelMedium, color = Color(0xB3FFFFFF))
+                        }
+                    }
+                    Spacer(Modifier.weight(0.6f))
+                    if ("name" !in hidden) {
+                        Text("RythmGram", style = MaterialTheme.typography.labelMedium, color = Color(0x80FFFFFF), letterSpacing = androidx.compose.ui.unit.TextUnit(3f, androidx.compose.ui.unit.TextUnitType.Sp))
+                    }
+                }
+                AnimatedVisibility(chrome, enter = fadeIn(tween(200)), exit = fadeOut(tween(400)), modifier = Modifier.align(Alignment.TopEnd)) {
+                    Row(Modifier.systemBarsPadding().padding(4.dp)) {
+                        IconButton(onClick = { panel = !panel; touch++ }) { Icon(Ic.Settings, "Customize", tint = Color.White) }
+                        IconButton(onClick = onClose) { Icon(Ic.Close, "Close", tint = Color.White) }
+                    }
+                }
+                AnimatedVisibility(panel, enter = fadeIn(tween(200)), exit = fadeOut(tween(200)), modifier = Modifier.align(Alignment.BottomCenter)) {
+                    Column(
+                        Modifier.fillMaxWidth().systemBarsPadding().padding(12.dp).clip(RoundedCornerShape(28.dp))
+                            .background(Color(0xE6181820)).clickable(indication = null, interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }) {}
+                            .padding(vertical = 8.dp),
+                    ) {
+                        Text(tr("Show on the card"), Modifier.padding(horizontal = 20.dp, vertical = 8.dp), fontWeight = FontWeight.Bold, color = Color.White)
+                        STORY_PARTS.forEach { (k, label) ->
+                            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text(tr(label), Modifier.weight(1f), color = Color.White)
+                                Switch(checked = k !in hidden, onCheckedChange = { Settings.setStoryPart(k, it) })
+                            }
+                        }
+                        Text(tr("Tap the screen to hide the buttons before you record."), Modifier.padding(horizontal = 20.dp, vertical = 8.dp), style = MaterialTheme.typography.bodySmall, color = Color(0x99FFFFFF))
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun fmtMs(ms: Long): String { val s = (ms / 1000).coerceAtLeast(0); return "%d:%02d".format(s / 60, s % 60) }
+
+/** Decorative bars that dance while the song plays and double as the progress line. They are driven by time and play state, not by audio analysis. */
+@Composable
+private fun Visualizer(np: NowPlaying, pos: Long, modifier: Modifier) {
+    val phase by rememberInfiniteTransition(label = "viz").animateFloat(
+        0f, 1f, infiniteRepeatable(tween(2400, easing = LinearEasing)), label = "ph",
+    )
+    val amp by androidx.compose.animation.core.animateFloatAsState(if (np.isPlaying) 1f else 0.12f, tween(500), label = "amp")
+    val frac = if (np.durationMs > 0) (pos.toFloat() / np.durationMs).coerceIn(0f, 1f) else 0f
+    val n = 44
+    Canvas(modifier) {
+        val gap = 4.dp.toPx()
+        val w = (size.width - gap * (n - 1)) / n
+        for (i in 0 until n) {
+            val a = phase * 2f * PI.toFloat()
+            val v = 0.5f + 0.5f * (0.55f * sin(a * 2 + i * 0.55f) + 0.45f * sin(a * 3 - i * 0.9f + 1.3f))
+            val h = (0.14f + 0.86f * abs(v) * amp).coerceIn(0.08f, 1f) * size.height
+            val played = (i + 0.5f) / n <= frac
+            drawRoundRect(
+                color = if (played) Color.White else Color(0x55FFFFFF),
+                topLeft = Offset(i * (w + gap), (size.height - h) / 2f),
+                size = Size(w, h),
+                cornerRadius = CornerRadius(w / 2f, w / 2f),
+            )
+        }
+    }
+}

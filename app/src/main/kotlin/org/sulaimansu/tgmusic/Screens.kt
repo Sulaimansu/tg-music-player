@@ -98,6 +98,7 @@ fun MainScaffold(vm: AppViewModel) {
     val np by vm.nowPlaying.collectAsState()
     val bot by vm.botChat.collectAsState()
     var storage by remember { mutableStateOf(false) }
+    var story by remember { mutableStateOf(false) }
     BackHandler(enabled = storage && !full) { storage = false }
     BackHandler(enabled = full) { full = false }
     BackHandler(enabled = bot != null && !full) { vm.closeBot() }
@@ -148,7 +149,7 @@ fun MainScaffold(vm: AppViewModel) {
                     label = "tabs",
                 ) { t ->
                     when (t) {
-                        0 -> LibraryScreen(vm) { tab = 1 }
+                        0 -> LibraryScreen(vm, { tab = 1 }) { story = true }
                         1 -> SourcesScreen(vm)
                         else -> SettingsScreen(vm) { storage = true }
                     }
@@ -164,6 +165,11 @@ fun MainScaffold(vm: AppViewModel) {
             exit = androidx.compose.animation.slideOutVertically(androidx.compose.animation.core.tween(200)) { it / 3 } +
                 androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(200)),
         ) { FullPlayer(vm, np) { full = false } }
+        androidx.compose.animation.AnimatedVisibility(
+            visible = story,
+            enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(300)) + androidx.compose.animation.scaleIn(androidx.compose.animation.core.tween(300), initialScale = 0.92f),
+            exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(200)),
+        ) { StoryScreen(vm, np) { story = false } }
     }
 }
 
@@ -337,7 +343,7 @@ private fun groupTracks(mode: String, list: List<Track>): List<Group> = when (mo
 }
 
 @Composable
-fun LibraryScreen(vm: AppViewModel, openSources: () -> Unit) {
+fun LibraryScreen(vm: AppViewModel, openSources: () -> Unit, openStory: () -> Unit = {}) {
     val all by vm.tracks.collectAsState()
     val sources by vm.sources.collectAsState()
     val syncing by vm.syncing.collectAsState()
@@ -403,6 +409,11 @@ fun LibraryScreen(vm: AppViewModel, openSources: () -> Unit) {
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
+            val showStory by Settings.showStory.collectAsState()
+            val meInfo by vm.me.collectAsState()
+            if (showStory && meInfo != null) Box(Modifier.padding(horizontal = 4.dp).size(36.dp).clip(CircleShape).clickable { openStory() }, contentAlignment = Alignment.Center) {
+                SourceAvatar(vm, meInfo!!.photoId, meInfo!!.name, 32)
+            }
             IconButton(onClick = { expanded = !expanded; if (!expanded) query = "" }) { Icon(if (expanded) Ic.Close else Ic.Search, "Search") }
             IconButton(onClick = { vm.sync(full = false) }) { Icon(Ic.Refresh, "Sync") }
         }
@@ -781,6 +792,7 @@ fun SettingsScreen(vm: AppViewModel, openStorage: () -> Unit) {
         ChipRow("Language", listOf("system" to "System", "en" to "English", "ar" to "\u0627\u0644\u0639\u0631\u0628\u064A\u0629"), lang) { Settings.setLanguage(it) }
         ChipRow("Font", listOf("system" to "System", "cairo" to "Cairo", "tajawal" to "Tajawal"), fontSel) { Settings.setFont(it) }
         ChipRow("Font size", listOf("small" to "Small", "normal" to "Normal", "large" to "Large", "xl" to "Extra large"), fscale) { Settings.setFontScale(it) }
+        run { val ss by Settings.showStory.collectAsState(); SwitchRow("Story button", "Show your profile picture in the library header. It opens a card you can screen-record for a story.", ss, true) { Settings.setShowStory(it) } }
         SwitchRow(
             "Material You colors",
             if (Build.VERSION.SDK_INT >= 31) "Use your wallpaper colors" else "Needs Android 12 or newer",
@@ -894,7 +906,7 @@ fun SettingsScreen(vm: AppViewModel, openStorage: () -> Unit) {
 
         SectionTitle("About")
         Text(
-            tr("RythmGram ${BuildConfig.VERSION_NAME}\nOpen source: github.com/Sulaimansu/tg-music-player\nUnofficial app that uses the Telegram API."),
+            "RythmGram ${BuildConfig.VERSION_NAME}\n" + tr("Unofficial app that uses the Telegram API."),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 16.dp),

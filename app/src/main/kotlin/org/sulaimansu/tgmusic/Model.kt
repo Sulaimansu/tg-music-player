@@ -71,3 +71,5 @@ class BotMsg(
     val buttons: List<List<Btn>>,
     val date: Int,
 )
+
+data class Me(val name: String, val username: String, val bio: String, val photoId: Int)
