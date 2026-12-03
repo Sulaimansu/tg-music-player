@@ -9,6 +9,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -1080,10 +1081,14 @@ fun FullPlayer(vm: AppViewModel, np: NowPlaying, onClose: () -> Unit) {
                 }
             } else {
                 Spacer(Modifier.height(8.dp))
-                Box(Modifier.swipeSongs(vm)) {
+                val pulse by androidx.compose.animation.core.rememberInfiniteTransition(label = "load").animateFloat(
+                    0.2f, 1f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(700), androidx.compose.animation.core.RepeatMode.Reverse), label = "pulse",
+                )
+                val frameColor = if (np.buffering) MaterialTheme.colorScheme.primary.copy(alpha = pulse) else androidx.compose.ui.graphics.Color.Transparent
+                Box(Modifier.swipeSongs(vm).border(4.dp, frameColor, RoundedCornerShape(32.dp)).padding(6.dp)) {
                     androidx.compose.animation.Crossfade(bb, animationSpec = androidx.compose.animation.core.tween(400), label = "cover") { b ->
-                        if (b != null) Image(b, null, modifier = Modifier.size(side.dp).clip(RoundedCornerShape(28.dp)), contentScale = ContentScale.Crop)
-                        else Cover(vm, cover, np.title, side, 28)
+                        if (b != null) Image(b, null, modifier = Modifier.size((side - 20).dp).clip(RoundedCornerShape(26.dp)), contentScale = ContentScale.Crop)
+                        else Cover(vm, cover, np.title, side - 20, 26)
                     }
                 }
                 Spacer(Modifier.height(16.dp))
