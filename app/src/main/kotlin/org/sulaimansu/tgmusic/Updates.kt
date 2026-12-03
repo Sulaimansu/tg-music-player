@@ -74,7 +74,7 @@ object Updates {
         val file = withContext(Dispatchers.IO) {
             try {
                 val dir = File(ctx.cacheDir, "update").apply { mkdirs() }
-                val out = File(dir, "tg-music.apk")
+                val out = File(dir, "RythmGram.apk")
                 val c = URL(info.url).openConnection() as HttpURLConnection
                 c.connectTimeout = 15000; c.readTimeout = 30000
                 val len = c.contentLengthLong.takeIf { it > 0 } ?: info.size

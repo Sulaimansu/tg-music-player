@@ -852,7 +852,7 @@ fun SettingsScreen(vm: AppViewModel, openStorage: () -> Unit) {
         }
         if (stab == 2) Column {
         SectionTitle("Offline")
-        SwitchRow("Also save to Downloads", "Songs you download are also copied to Downloads/TG Music, so other apps can see them. This uses extra storage.", saveDev, true) { Settings.setSaveToDevice(it) }
+        SwitchRow("Also save to Downloads", "Songs you download are also copied to Downloads/RythmGram, so other apps can see them. This uses extra storage.", saveDev, true) { Settings.setSaveToDevice(it) }
         Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick = openStorage) { Text(tr("Manage storage")) }
         }
@@ -894,7 +894,7 @@ fun SettingsScreen(vm: AppViewModel, openStorage: () -> Unit) {
 
         SectionTitle("About")
         Text(
-            tr("TG Music ${BuildConfig.VERSION_NAME}\nOpen source: github.com/Sulaimansu/tg-music-player\nUnofficial app that uses the Telegram API."),
+            tr("RythmGram ${BuildConfig.VERSION_NAME}\nOpen source: github.com/Sulaimansu/tg-music-player\nUnofficial app that uses the Telegram API."),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 16.dp),
@@ -1287,7 +1287,7 @@ fun StorageScreen(vm: AppViewModel, onBack: () -> Unit) {
                 OutlinedButton(enabled = chosen.any { it.key in downloaded }, onClick = { vm.removeDownloads(chosen); sel = emptySet() }) { Text(tr("Delete from cache")) }
             }
             Text(
-                tr("Saved songs are copies in Downloads/TG Music and use extra storage. Deleting from cache keeps those copies."),
+                tr("Saved songs are copies in Downloads/RythmGram and use extra storage. Deleting from cache keeps those copies."),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),

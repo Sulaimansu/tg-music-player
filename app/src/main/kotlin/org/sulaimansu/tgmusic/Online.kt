@@ -20,7 +20,7 @@ class LyricsResult(val plain: String, val synced: List<Pair<Long, String>>, val 
  * the lyrics view is opened).
  */
 object Online {
-    private const val UA_BASE = "TGMusic/"
+    private const val UA_BASE = "RythmGram/"
     private val ua get() = "$UA_BASE${BuildConfig.VERSION_NAME} ( https://github.com/Sulaimansu/tg-music-player )"
     private lateinit var dir: File
     private val genres = HashMap<String, String>()

@@ -12,7 +12,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import java.io.File
 
-/** Copies cached songs into Downloads/TG Music through MediaStore (no storage permission needed on Android 10+). */
+/** Copies cached songs into Downloads/RythmGram through MediaStore (no storage permission needed on Android 10+). */
 object Export {
     private lateinit var ctx: Context
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -54,7 +54,7 @@ object Export {
             val values = ContentValues().apply {
                 put(MediaStore.MediaColumns.DISPLAY_NAME, "$base.$ext")
                 put(MediaStore.MediaColumns.MIME_TYPE, t.mime.ifBlank { "audio/mpeg" })
-                put(MediaStore.MediaColumns.RELATIVE_PATH, "Download/TG Music")
+                put(MediaStore.MediaColumns.RELATIVE_PATH, "Download/RythmGram")
                 put(MediaStore.MediaColumns.IS_PENDING, 1)
             }
             val res = ctx.contentResolver

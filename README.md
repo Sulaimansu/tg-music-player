@@ -1,6 +1,6 @@
-# TG Music
+# RythmGram
 
-> **Unofficial app.** TG Music is an independent, unofficial client that uses the Telegram API. It is not made or endorsed by Telegram. It is shared with friends and not promoted publicly.
+> **Unofficial app.** RythmGram is an independent, unofficial client that uses the Telegram API. It is not made or endorsed by Telegram. It is shared with friends and not promoted publicly.
 
 A small open-source Android app that plays the music from your Telegram channels and groups.
 Kotlin, Jetpack Compose, TDLib (via tdl-coroutines) and Media3.
@@ -18,7 +18,7 @@ A Settings switch ("Online lookups", on by default) controls two features:
 - **Genre**: filled in slowly in the background from [MusicBrainz](https://musicbrainz.org) (at most 1 request per second, answers cached on the device). Sent: song title and artist. MusicBrainz tags are community data under CC BY-NC-SA; this app is non-commercial.
 - **Lyrics**: fetched from [LRCLIB](https://lrclib.net) only when you open the lyrics view of a song, never automatically. Sent: title, artist, album and duration.
 
-Nothing else is sent, and requests carry the User-Agent `TGMusic/<version> (https://github.com/Sulaimansu/tg-music-player)`. Turn the switch off to disable all of it.
+Nothing else is sent, and requests carry the User-Agent `RythmGram/<version> (https://github.com/Sulaimansu/tg-music-player)`. Turn the switch off to disable all of it.
 
 ## Install
 

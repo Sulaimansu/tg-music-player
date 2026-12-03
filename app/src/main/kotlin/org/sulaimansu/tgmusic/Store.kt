@@ -22,7 +22,7 @@ object Settings {
     val wifiOnly = MutableStateFlow(true) // explicit downloads only on unmetered networks
     val checkUpdates = MutableStateFlow(true)
     val hideDuplicates = MutableStateFlow(true)
-    val saveToDevice = MutableStateFlow(false) // also copy downloads to Downloads/TG Music
+    val saveToDevice = MutableStateFlow(false) // also copy downloads to Downloads/RythmGram
     val language = MutableStateFlow("system") // system, en, ar
     val font = MutableStateFlow("system") // system, cairo, tajawal
     val fontScale = MutableStateFlow("normal") // small, normal, large, xl

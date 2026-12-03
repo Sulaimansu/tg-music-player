@@ -106,7 +106,7 @@ private fun AuthField(
                 color = MaterialTheme.colorScheme.error,
             )
         }
-        Text(tr("TG Music"), style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.primary)
+        Text(tr("RythmGram"), style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.primary)
         Text(
             tr("Unofficial app that uses the Telegram API. Not made or endorsed by Telegram."),
             style = MaterialTheme.typography.bodySmall,

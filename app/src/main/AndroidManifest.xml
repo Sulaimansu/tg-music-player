@@ -14,7 +14,7 @@
         android:name=".TgApp"
         android:allowBackup="false"
         android:icon="@drawable/ic_launcher"
-        android:label="TG Music"
+        android:label="RythmGram"
         android:supportsRtl="true"
         android:theme="@style/Theme.TgMusic">
 

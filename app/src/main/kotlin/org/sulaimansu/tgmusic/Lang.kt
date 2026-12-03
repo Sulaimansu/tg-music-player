@@ -105,10 +105,10 @@ private val ar: Map<String, String> = mapOf(
     "Storage" to "التخزين", "Manage storage" to "إدارة التخزين", "Save to Downloads" to "حفظ في التنزيلات",
     "Delete from cache" to "حذف من الذاكرة المؤقتة", "Cached" to "مؤقتاً", "Saved" to "محفوظة", "All" to "الكل", "Select all" to "تحديد الكل",
     "Also save to Downloads" to "حفظ في التنزيلات أيضاً",
-    "Songs you download are also copied to Downloads/TG Music, so other apps can see them. This uses extra storage." to
-        "الأغاني التي تحمّلها تُنسخ أيضاً إلى Downloads/TG Music لتظهر في التطبيقات الأخرى. هذا يستهلك مساحة إضافية.",
-    "Saved songs are copies in Downloads/TG Music and use extra storage. Deleting from cache keeps those copies." to
-        "الأغاني المحفوظة نسخ في Downloads/TG Music وتستهلك مساحة إضافية. الحذف من الذاكرة المؤقتة يُبقي هذه النسخ.", "Font" to "الخط", "Font size" to "حجم الخط",
+    "Songs you download are also copied to Downloads/RythmGram, so other apps can see them. This uses extra storage." to
+        "الأغاني التي تحمّلها تُنسخ أيضاً إلى Downloads/RythmGram لتظهر في التطبيقات الأخرى. هذا يستهلك مساحة إضافية.",
+    "Saved songs are copies in Downloads/RythmGram and use extra storage. Deleting from cache keeps those copies." to
+        "الأغاني المحفوظة نسخ في Downloads/RythmGram وتستهلك مساحة إضافية. الحذف من الذاكرة المؤقتة يُبقي هذه النسخ.", "Font" to "الخط", "Font size" to "حجم الخط",
     "Small" to "صغير", "Normal" to "عادي", "Large" to "كبير", "Extra large" to "كبير جداً",
     "Roboto" to "Roboto", "Open source: github.com/Sulaimansu/tg-music-player" to "مفتوح المصدر: github.com/Sulaimansu/tg-music-player",
 )
