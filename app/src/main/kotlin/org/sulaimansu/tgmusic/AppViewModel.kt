@@ -507,19 +507,27 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Sets or removes a heart reaction on the song's own Telegram message (the copy being acted on). */
     fun toggleLike(t: Track) {
         viewModelScope.launch {
-            val heart = dev.g000sha256.tdl.dto.ReactionTypeEmoji("\u2764\uFE0F")
+            val positive = listOf("\u2764\uFE0F", "\uD83D\uDC4D", "\uD83D\uDD25", "\uD83E\uDD70", "\uD83D\uDE0D", "\uD83D\uDC4F", "\uD83C\uDF89", "\uD83E\uDD29", "\uD83D\uDCAF")
             val likedKeys = Dedupe.keysOf(t).filter { it in Library.liked.value }
             if (likedKeys.isNotEmpty() || t.key in Library.liked.value) {
+                // unlike: quiet; try to remove whichever positive reaction we may have set
                 for (k in (likedKeys + t.key).distinct()) {
                     val parts = k.split(":")
-                    val r = c.removeMessageReaction(chatId = parts[0].toLong(), messageId = parts[1].toLong(), reactionType = heart)
-                    if (r is TdlResult.Failure) { error.value = r.errorOrNull(); if (k == t.key) return@launch }
+                    for (e in positive) {
+                        val r = runCatching { c.removeMessageReaction(chatId = parts[0].toLong(), messageId = parts[1].toLong(), reactionType = dev.g000sha256.tdl.dto.ReactionTypeEmoji(e)) }.getOrNull()
+                        if (r is TdlResult.Success) break
+                    }
                     Library.setLiked(k, false)
                 }
             } else {
-                val r = c.addMessageReaction(chatId = t.chatId, messageId = t.messageId, reactionType = heart, isBig = false, updateRecentReactions = false)
-                if (r is TdlResult.Failure) error.value = "Could not like: " + (r.errorOrNull() ?: "reactions may be disabled in this chat")
-                else Library.setLiked(t.key, true)
+                Library.setLiked(t.key, true)
+                // best effort: set a reaction the chat allows; otherwise the like stays local, silently
+                val av = (runCatching { c.getMessageAvailableReactions(chatId = t.chatId, messageId = t.messageId, rowSize = 8) }.getOrNull() as? TdlResult.Success)?.result
+                val offered = av?.let { (it.topReactions.toList() + it.recentReactions.toList() + it.popularReactions.toList()).filter { r -> !r.needsPremium }.mapNotNull { r -> (r.type as? dev.g000sha256.tdl.dto.ReactionTypeEmoji)?.emoji } }.orEmpty()
+                val pick = positive.firstOrNull { it in offered }
+                if (pick != null) runCatching {
+                    c.addMessageReaction(chatId = t.chatId, messageId = t.messageId, reactionType = dev.g000sha256.tdl.dto.ReactionTypeEmoji(pick), isBig = false, updateRecentReactions = false)
+                }
             }
         }
     }

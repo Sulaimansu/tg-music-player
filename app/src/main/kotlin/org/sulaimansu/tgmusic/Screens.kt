@@ -43,6 +43,7 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -177,21 +178,30 @@ fun SourceAvatar(vm: AppViewModel, fileId: Int, label: String, size: Int = 48) {
     }
 }
 
-/** Cover art (Telegram album thumbnail) with a letter fallback. */
+private val coverFailed = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+/** Cover art with bounded retries (about 5 s, 30 s, 2 min), a 30 minute cool-down after giving up, and a note placeholder. */
 @Composable
 fun Cover(vm: AppViewModel, fileId: Int, label: String, size: Int = 48, radius: Int = 12, key: String? = null) {
-    val bmp by produceState<ImageBitmap?>(null, fileId, key) { value = (key?.let { vm.cachedCover(it) }) ?: vm.avatar(fileId) }
+    val bmp by produceState<ImageBitmap?>(null, fileId, key) {
+        val id = key ?: "f$fileId"
+        val recent = System.currentTimeMillis() - (coverFailed[id] ?: 0L) < 30 * 60_000L
+        val delays = if (recent) longArrayOf(0) else longArrayOf(0, 5_000, 30_000, 120_000)
+        for (d in delays) {
+            if (d > 0) kotlinx.coroutines.delay(d)
+            val b = (key?.let { vm.cachedCover(it) }) ?: runCatching { vm.avatar(fileId) }.getOrNull()
+            if (b != null) { value = b; coverFailed.remove(id); return@produceState }
+        }
+        coverFailed[id] = System.currentTimeMillis()
+    }
     val m = Modifier.size(size.dp).clip(RoundedCornerShape(radius.dp))
     val b = bmp
     if (b != null) {
         Image(b, null, modifier = m, contentScale = ContentScale.Crop)
     } else {
-        Box(m.background(MaterialTheme.colorScheme.primaryContainer), contentAlignment = Alignment.Center) {
-            Text(
-                label.trim().take(1).uppercase().ifEmpty { "#" },
-                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                fontWeight = FontWeight.Bold,
-            )
+        val hue = ((label.hashCode() and 0x7fffffff) % 360).toFloat()
+        Box(m.background(androidx.compose.ui.graphics.Color.hsv(hue, 0.35f, 0.38f)), contentAlignment = Alignment.Center) {
+            Icon(Ic.Library, null, Modifier.size((size / 2).dp), tint = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.7f))
         }
     }
 }
@@ -241,6 +251,42 @@ private fun mb(bytes: Long) = "%.1f MB".format(bytes / 1048576.0)
 
 // ---------- library ----------
 
+private val skCache = java.util.concurrent.ConcurrentHashMap<String, String>()
+/** Search/grouping key: case, Latin diacritics, Arabic marks and letter variants, punctuation and spacing ignored. */
+fun skey(s: String): String {
+    if (s.isEmpty()) return ""
+    skCache[s]?.let { return it }
+    var x = java.text.Normalizer.normalize(s.lowercase(), java.text.Normalizer.Form.NFKD)
+    x = x.replace(Regex("\\p{Mn}+"), "").replace("\u0640", "")
+        .replace(Regex("[\u0623\u0625\u0622\u0671]"), "\u0627").replace('\u0649', '\u064A').replace('\u0629', '\u0647')
+    x = x.replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
+    if (skCache.size > 40000) skCache.clear()
+    skCache[s] = x
+    return x
+}
+
+private fun searchFields(mode: String, t: Track): List<String> = when (mode) {
+    "artists" -> listOf(t.artist)
+    "albums" -> listOf(t.album)
+    "genres" -> listOf(t.genre)
+    "sources" -> listOf(t.chatTitle)
+    else -> listOf(t.title, t.artist, t.album, t.chatTitle)
+}
+
+private fun matchRank(tokens: List<String>, t: Track): Int {
+    val title = skey(t.title)
+    val first = tokens[0]
+    return if (title.startsWith(first)) 0 else if (title.contains(" $first")) 1 else 2
+}
+
+private fun groupNorm(list: List<Track>, unknown: String, sel: (Track) -> String): List<Group> =
+    list.groupBy { skey(sel(it)).ifEmpty { "\u0000" } }.map { (k, v) ->
+        val label = if (k == "\u0000") unknown else v.groupingBy { sel(it).trim() }.eachCount().entries
+            .sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenByDescending { e -> e.key.count { c -> c.isUpperCase() } })
+            .first().key
+        Group(k, label, sortTracks(v, "title"))
+    }
+
 private data class Group(val key: String, val label: String, val tracks: List<Track>)
 
 private val monthKey = SimpleDateFormat("yyyy-MM", Locale.US)
@@ -254,15 +300,11 @@ fun sortTracks(list: List<Track>, order: String): List<Track> = when (order) {
 }
 
 private fun groupTracks(mode: String, list: List<Track>): List<Group> = when (mode) {
-    "artists" -> list.groupBy { it.artist.ifBlank { "Unknown artist" } }
-        .map { (k, v) -> Group(k, k, sortTracks(v, "title")) }
-        .sortedBy { it.label.lowercase() }
-    "albums" -> list.groupBy { it.album.ifBlank { "Unknown album" } }
-        .map { (k, v) -> Group(k, k, sortTracks(v, "title")) }
-        .sortedWith(compareBy({ it.key == "Unknown album" }, { it.label.lowercase() }))
-    "genres" -> list.groupBy { it.genre.ifBlank { "Unknown genre" } }
-        .map { (k, v) -> Group(k, k, sortTracks(v, "title")) }
-        .sortedWith(compareBy({ it.key == "Unknown genre" }, { it.label.lowercase() }))
+    "artists" -> groupNorm(list, "Unknown artist") { it.artist }.sortedBy { it.label.lowercase() }
+    "albums" -> groupNorm(list, "Unknown album") { it.album }
+        .sortedWith(compareBy({ it.key == "\u0000" }, { it.label.lowercase() }))
+    "genres" -> groupNorm(list, "Unknown genre") { it.genre }
+        .sortedWith(compareBy({ it.key == "\u0000" }, { it.label.lowercase() }))
     "sources" -> list.groupBy { it.chatTitle }
         .map { (k, v) -> Group(k, k, sortTracks(v, "date_desc")) }
         .sortedByDescending { it.tracks.size }
@@ -294,14 +336,19 @@ fun LibraryScreen(vm: AppViewModel, openSources: () -> Unit) {
 
     val base by vm.libraryBase.collectAsState()
     val hiddenNow by Library.hidden.collectAsState()
-    val filtered = remember(base, query, hiddenNow, likedOnly, likedNow) {
-        val q = query.trim().lowercase()
+    var qd by remember { mutableStateOf(query) }
+    LaunchedEffect(query) { if (query.isNotEmpty()) kotlinx.coroutines.delay(200); qd = query }
+    val filtered = remember(base, qd, mode, hiddenNow, likedOnly, likedNow) {
+        val tokens = skey(qd).split(" ").filter { it.isNotEmpty() }
         // hidden songs drop out right away; the background rebuild catches up afterwards
         val v0 = if (hiddenNow.isEmpty()) base else base.filter { it.key !in hiddenNow }
         val visible = if (likedOnly) v0.filter { Dedupe.isLiked(it, likedNow) } else v0
-        if (q.isEmpty()) visible else visible.filter {
-            it.title.lowercase().contains(q) || it.artist.lowercase().contains(q) ||
-                it.chatTitle.lowercase().contains(q) || it.album.lowercase().contains(q)
+        if (tokens.isEmpty()) visible else {
+            val hit = visible.filter { t ->
+                val f = searchFields(mode, t).map { skey(it) }
+                tokens.all { tk -> f.any { it.contains(tk) } }
+            }
+            if (mode == "songs") hit.sortedBy { matchRank(tokens, it) } else hit
         }
     }
     val groups = remember(filtered, mode) { if (mode == "songs") emptyList() else groupTracks(mode, filtered) }
@@ -357,7 +404,9 @@ fun LibraryScreen(vm: AppViewModel, openSources: () -> Unit) {
             }
         }
         DownloadBar()
-        if (error != null) Text(tr(error ?: ""), color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp))
+        LaunchedEffect(error) {
+            error?.let { android.widget.Toast.makeText(ctx, tr(it), android.widget.Toast.LENGTH_SHORT).show(); vm.error.value = null }
+        }
 
         Box(Modifier.weight(1f)) {
             when {
@@ -374,7 +423,7 @@ fun LibraryScreen(vm: AppViewModel, openSources: () -> Unit) {
                 }
                 filtered.isEmpty() -> Center {
                     Text(
-                        tr(if (syncing != null) "Collecting tracks..." else if (offline) "Nothing downloaded yet" else "No tracks found"),
+                        tr(if (qd.isNotBlank()) "No results" else if (syncing != null) "Collecting tracks..." else if (offline) "Nothing downloaded yet" else "No tracks found"),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
@@ -798,11 +847,25 @@ private fun ChipRow(title: String, options: List<Pair<String, String>>, current:
 
 // ---------- player ----------
 
+/** Swipe left = next song, swipe right = previous, whatever the UI language direction. */
+@Composable
+fun Modifier.swipeSongs(vm: AppViewModel): Modifier {
+    var dx by remember { mutableStateOf(0f) }
+    return this
+        .graphicsLayer { translationX = dx * 0.5f; alpha = 1f - (kotlin.math.abs(dx) / 800f).coerceAtMost(0.5f) }
+        .pointerInput(Unit) {
+            androidx.compose.foundation.gestures.detectHorizontalDragGestures(
+                onDragEnd = { if (dx < -120f) vm.next() else if (dx > 120f) vm.previous(); dx = 0f },
+                onDragCancel = { dx = 0f },
+            ) { _, d -> dx += d }
+        }
+}
+
 @Composable
 fun MiniPlayer(vm: AppViewModel, np: NowPlaying, onOpen: () -> Unit) {
     val tracks by vm.tracks.collectAsState()
     val cover = remember(np.key, tracks) { tracks.firstOrNull { it.key == np.key }?.coverFileId ?: 0 }
-    Surface(shape = RoundedCornerShape(24.dp), tonalElevation = 6.dp, shadowElevation = 4.dp, modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).clickable { onOpen() }) {
+    Surface(shape = RoundedCornerShape(24.dp), tonalElevation = 6.dp, shadowElevation = 4.dp, modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).clickable { onOpen() }.swipeSongs(vm)) {
         Column {
             val frac = if (np.durationMs > 0) (np.positionMs.toFloat() / np.durationMs).coerceIn(0f, 1f) else 0f
             LinearProgressIndicator(progress = { frac }, modifier = Modifier.fillMaxWidth().height(2.dp))
@@ -820,6 +883,7 @@ fun MiniPlayer(vm: AppViewModel, np: NowPlaying, onOpen: () -> Unit) {
     }
 }
 
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun FullPlayer(vm: AppViewModel, np: NowPlaying, onClose: () -> Unit) {
     var drag by remember { mutableStateOf<Float?>(null) }
@@ -867,21 +931,28 @@ fun FullPlayer(vm: AppViewModel, np: NowPlaying, onClose: () -> Unit) {
                     }
                 }
             } else {
-                Spacer(Modifier.weight(1f))
+                Spacer(Modifier.height(8.dp))
                 val curT = remember(np.key, tracks) { tracks.firstOrNull { it.key == np.key } }
                 val isDownNow = np.key in Library.downloaded.collectAsState().value
-                val bigBmp by produceState<ImageBitmap?>(null, np.key, isDownNow) { value = curT?.let { vm.bigCover(it) } }
+                val bigBmp by produceState<ImageBitmap?>(null, np.key, isDownNow) {
+                    for (d in longArrayOf(0, 5_000, 30_000)) {
+                        if (d > 0) kotlinx.coroutines.delay(d)
+                        val bm = curT?.let { runCatching { vm.bigCover(it) }.getOrNull() }
+                        if (bm != null) { value = bm; break }
+                    }
+                }
                 val bb = bigBmp
-                if (bb != null) Image(bb, null, modifier = Modifier.size(280.dp).clip(RoundedCornerShape(28.dp)), contentScale = ContentScale.Crop)
-                else Cover(vm, cover, np.title, 280, 28)
-                Spacer(Modifier.height(28.dp))
+                Box(Modifier.swipeSongs(vm)) {
+                    if (bb != null) Image(bb, null, modifier = Modifier.size(240.dp).clip(RoundedCornerShape(28.dp)), contentScale = ContentScale.Crop)
+                    else Cover(vm, cover, np.title, 240, 28)
+                }
+                Spacer(Modifier.height(16.dp))
                 Text(np.title, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(np.artist, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (np.source.isNotBlank() && np.source != np.artist) {
-                    Text(np.source, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                Spacer(Modifier.weight(1f))
+                Spacer(Modifier.height(8.dp))
+                LyricsView(vm, np, Modifier.weight(1f).fillMaxWidth(), compact = true)
             }
+            androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Ltr) {
             val dur = np.durationMs
             val frac = if (dur > 0) (np.positionMs.toFloat() / dur).coerceIn(0f, 1f) else 0f
             Slider(
@@ -889,6 +960,8 @@ fun FullPlayer(vm: AppViewModel, np: NowPlaying, onClose: () -> Unit) {
                 onValueChange = { drag = it },
                 onValueChangeFinished = { drag?.let { if (dur > 0) { vm.seekTo((it * dur).toLong()); pendingSeek = it } }; drag = null },
                 enabled = dur > 0,
+                thumb = { Box(Modifier.size(14.dp).background(MaterialTheme.colorScheme.primary, CircleShape)) },
+                track = { st -> androidx.compose.material3.SliderDefaults.Track(st, Modifier.height(4.dp), thumbTrackGapSize = 0.dp, drawStopIndicator = null) },
             )
             LaunchedEffect(pendingSeek, frac) {
                 val p = pendingSeek
@@ -928,6 +1001,7 @@ fun FullPlayer(vm: AppViewModel, np: NowPlaying, onClose: () -> Unit) {
                     )
                 }
             }
+            }
             Spacer(Modifier.height(24.dp))
         }
     }
@@ -935,7 +1009,7 @@ fun FullPlayer(vm: AppViewModel, np: NowPlaying, onClose: () -> Unit) {
 
 
 @Composable
-fun LyricsView(vm: AppViewModel, np: NowPlaying, modifier: Modifier) {
+fun LyricsView(vm: AppViewModel, np: NowPlaying, modifier: Modifier, compact: Boolean = false) {
     val online by Settings.onlineLookups.collectAsState()
     val tracks by vm.tracks.collectAsState()
     val t = remember(np.key, tracks) { tracks.firstOrNull { it.key == np.key } }
@@ -952,10 +1026,10 @@ fun LyricsView(vm: AppViewModel, np: NowPlaying, modifier: Modifier) {
     Box(modifier, contentAlignment = Alignment.Center) {
         val r = state
         when {
-            !online -> Text(tr("Online lookups are off. Turn them on in Settings to fetch lyrics."), color = MaterialTheme.colorScheme.onSurfaceVariant)
-            r == null -> CircularProgressIndicator()
-            r.isFailure -> Text(tr("No lyrics found for this song."), color = MaterialTheme.colorScheme.onSurfaceVariant)
-            r.getOrNull() == null -> Text(tr("No lyrics found for this song."), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            !online -> if (!compact) Text(tr("Online lookups are off. Turn them on in Settings to fetch lyrics."), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            r == null -> CircularProgressIndicator(Modifier.size(if (compact) 20.dp else 40.dp))
+            r.isFailure -> if (!compact) Text(tr("No lyrics found for this song."), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            r.getOrNull() == null -> if (!compact) Text(tr("No lyrics found for this song."), color = MaterialTheme.colorScheme.onSurfaceVariant)
             else -> {
                 val l = r.getOrNull()!!
                 if (l.instrumental) Text(tr("Instrumental"), color = MaterialTheme.colorScheme.onSurfaceVariant)

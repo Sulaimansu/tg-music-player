@@ -75,6 +75,7 @@ private val ar: Map<String, String> = mapOf(
     "Unofficial app that uses the Telegram API." to "تطبيق غير رسمي يستخدم واجهة Telegram البرمجية.",
     "Lyrics" to "الكلمات",
     "Online lookups are off. Turn them on in Settings to fetch lyrics." to "البحث عبر الإنترنت متوقف. فعّله من الإعدادات لجلب كلمات الأغاني.",
+    "No results" to "لا نتائج",
     "Could not load lyrics (check the connection)." to "تعذّر تحميل الكلمات (تحقق من الاتصال).",
     "No lyrics found for this song." to "لم يتم العثور على كلمات لهذه الأغنية.",
     "Instrumental" to "موسيقى فقط",
