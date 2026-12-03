@@ -362,7 +362,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private fun upgradeArtwork(t: Track) {
         viewModelScope.launch {
             val p = controller ?: return@launch
-            val art = artworkBytes(t) ?: return@launch
+            val art = artworkFile(t) ?: return@launch
             for (i in 0 until p.mediaItemCount) {
                 val item = p.getMediaItemAt(i)
                 if (item.mediaId == t.key && i != p.currentMediaItemIndex) p.replaceMediaItem(i, withArtwork(item, art))
@@ -767,10 +767,23 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }.getOrNull()
     }
 
-    private fun withArtwork(item: MediaItem, bytes: ByteArray): MediaItem =
-        item.buildUpon().setMediaMetadata(
-            item.mediaMetadata.buildUpon().setArtworkData(bytes, MediaMetadata.PICTURE_TYPE_FRONT_COVER).build(),
-        ).build()
+    /**
+     * Artwork goes to the media session as a small file URI, never as bytes: bytes in MediaItems are copied over
+     * Binder on every queue update and can exceed its 1 MB limit, which freezes controller state (next/previous).
+     */
+    private suspend fun artworkFile(t: Track): android.net.Uri? = withContext(Dispatchers.IO) {
+        val kind = if (coverFile(t.key, "emb").exists()) "e" else if (coverFile(t.key, "ext").exists()) "x" else "t"
+        val f = java.io.File(coverDir, "n_" + t.key.replace(':', '_') + "_$kind.jpg")
+        if (f.exists() && f.length() > 0) return@withContext android.net.Uri.fromFile(f)
+        val b = artworkBytes(t) ?: return@withContext null
+        f.writeBytes(b)
+        android.net.Uri.fromFile(f)
+    }
+
+    private fun withArtwork(item: MediaItem, uri: android.net.Uri): MediaItem =
+        item.buildUpon().setMediaMetadata(item.mediaMetadata.buildUpon().setArtworkUri(uri).build()).build()
+
+    fun position(): Long = controller?.currentPosition?.coerceAtLeast(0L) ?: 0L
 
     /** Gives the next queue items their cover (the current one already has it), without touching playback. */
     private fun prefillArtwork() {
@@ -779,9 +792,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val cur = p.currentMediaItemIndex
             for (i in cur + 1..minOf(cur + 2, p.mediaItemCount - 1)) {
                 val item = p.getMediaItemAt(i)
-                if (item.mediaMetadata.artworkData != null) continue
+                if (item.mediaMetadata.artworkUri != null) continue
                 val t = Library.tracks.value.firstOrNull { it.key == item.mediaId } ?: continue
-                val art = artworkBytes(t) ?: continue
+                val art = artworkFile(t) ?: continue
                 if (i < p.mediaItemCount && p.getMediaItemAt(i).mediaId == item.mediaId && i != p.currentMediaItemIndex) {
                     p.replaceMediaItem(i, withArtwork(item, art))
                 }
@@ -793,7 +806,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val p = controller ?: return
         if (index !in list.indices) return
         viewModelScope.launch {
-            val art = kotlinx.coroutines.withTimeoutOrNull(1000) { artworkBytes(list[index]) }
+            val art = kotlinx.coroutines.withTimeoutOrNull(1000) { artworkFile(list[index]) }
             val items = list.mapIndexed { i, t -> mediaItemOf(t).let { if (i == index && art != null) withArtwork(it, art) else it } }
             p.setMediaItems(items, index, 0L)
             p.prepare()
@@ -806,7 +819,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val p = controller ?: return
         if (p.mediaItemCount == 0) { playQueue(listOf(t), 0); return }
         viewModelScope.launch {
-            val art = kotlinx.coroutines.withTimeoutOrNull(1000) { artworkBytes(t) }
+            val art = kotlinx.coroutines.withTimeoutOrNull(1000) { artworkFile(t) }
             val item = mediaItemOf(t)
             p.addMediaItem(p.currentMediaItemIndex + 1, if (art != null) withArtwork(item, art) else item)
         }
@@ -816,7 +829,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val p = controller ?: return
         if (p.mediaItemCount == 0) { playQueue(listOf(t), 0); return }
         viewModelScope.launch {
-            val art = kotlinx.coroutines.withTimeoutOrNull(1000) { artworkBytes(t) }
+            val art = kotlinx.coroutines.withTimeoutOrNull(1000) { artworkFile(t) }
             val item = mediaItemOf(t)
             p.addMediaItem(if (art != null) withArtwork(item, art) else item)
         }
@@ -837,8 +850,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (p.isPlaying) p.pause() else p.play()
     }
 
-    fun next() { controller?.seekToNextMediaItem() }
-    fun previous() { controller?.seekToPreviousMediaItem() }
+    fun next() { controller?.let { if (it.hasNextMediaItem()) it.seekToNextMediaItem() else if (it.mediaItemCount > 0 && it.repeatMode == Player.REPEAT_MODE_ALL) it.seekToDefaultPosition(0) } }
+    fun previous() {
+        controller?.let {
+            if (it.currentPosition > 3000 || !it.hasPreviousMediaItem()) it.seekTo(0) else it.seekToPreviousMediaItem()
+        }
+    }
     fun seekTo(ms: Long) { controller?.seekTo(ms) }
     fun toggleShuffle() { controller?.let { it.shuffleModeEnabled = !it.shuffleModeEnabled } }
     fun cycleRepeat() {

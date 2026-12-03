@@ -45,6 +45,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -223,6 +224,10 @@ fun LetterBadge(label: String, size: Int = 48) {
 
 @Composable
 fun SearchField(value: String, hint: String, onChange: (String) -> Unit) {
+    val fm = androidx.compose.ui.platform.LocalFocusManager.current
+    val kb = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    var focused by remember { mutableStateOf(false) }
+    BackHandler(enabled = focused) { fm.clearFocus(); kb?.hide() }
     OutlinedTextField(
         value = value,
         onValueChange = onChange,
@@ -231,7 +236,9 @@ fun SearchField(value: String, hint: String, onChange: (String) -> Unit) {
         trailingIcon = { if (value.isNotEmpty()) IconButton(onClick = { onChange("") }) { Icon(Ic.Close, "Clear") } },
         singleLine = true,
         shape = RoundedCornerShape(28.dp),
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
+        keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { fm.clearFocus(); kb?.hide() }, onDone = { fm.clearFocus(); kb?.hide() }),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).onFocusChanged { focused = it.isFocused },
     )
 }
 
@@ -246,6 +253,12 @@ private fun kindLabel(kind: String) = when (kind) {
     "bot" -> tr("Bot")
     "saved" -> tr("Saved messages")
     else -> tr("Person")
+}
+
+private fun dlLabel(list: List<Track>, downloaded: Set<String>): String {
+    val todo = list.filter { it.key !in downloaded }
+    val total = todo.sumOf { it.size }
+    return tr("Download all") + if (total > 0) " (" + mb(total) + ")" else ""
 }
 
 private fun mb(bytes: Long) = "%.1f MB".format(bytes / 1048576.0)
@@ -354,7 +367,8 @@ fun LibraryScreen(vm: AppViewModel, openSources: () -> Unit) {
     }
     val groups = remember(filtered, mode) { if (mode == "songs") emptyList() else groupTracks(mode, filtered) }
 
-    Column(Modifier.fillMaxSize()) {
+    val focusMgr = androidx.compose.ui.platform.LocalFocusManager.current
+    Column(Modifier.fillMaxSize().pointerInput(Unit) { androidx.compose.foundation.gestures.detectTapGestures { focusMgr.clearFocus() } }) {
         Row(
             Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -433,7 +447,7 @@ fun LibraryScreen(vm: AppViewModel, openSources: () -> Unit) {
                     Column(Modifier.fillMaxSize()) {
                         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text(tr("${g?.tracks?.size ?: 0} tracks"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
-                            TextButton(onClick = { vm.download(g?.tracks.orEmpty()) }) { Icon(Ic.Download, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(tr("Download all")) }
+                            TextButton(onClick = { vm.download(g?.tracks.orEmpty()) }) { Icon(Ic.Download, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(dlLabel(g?.tracks.orEmpty(), downloaded)) }
                         }
                         TrackList(vm, g?.tracks.orEmpty())
                     }
@@ -441,7 +455,7 @@ fun LibraryScreen(vm: AppViewModel, openSources: () -> Unit) {
                 mode == "songs" -> Column(Modifier.fillMaxSize()) {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(tr("${filtered.size} tracks"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
-                        TextButton(onClick = { vm.download(filtered) }) { Icon(Ic.Download, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(tr("Download all")) }
+                        TextButton(onClick = { vm.download(filtered) }) { Icon(Ic.Download, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(dlLabel(filtered, downloaded)) }
                         Box {
                             TextButton(onClick = { sortMenu = true }) { Text(sortLabel(sort)) }
                             DropdownMenu(sortMenu, { sortMenu = false }) {
@@ -519,7 +533,10 @@ private fun TrackList(vm: AppViewModel, list: List<Track>) {
     val np by vm.nowPlaying.collectAsState()
     val downloaded by Library.downloaded.collectAsState()
     val likedSet by Library.liked.collectAsState()
-    LazyColumn(Modifier.fillMaxSize()) {
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val fmL = androidx.compose.ui.platform.LocalFocusManager.current
+    LaunchedEffect(listState.isScrollInProgress) { if (listState.isScrollInProgress) fmL.clearFocus() }
+    LazyColumn(Modifier.fillMaxSize(), state = listState) {
         items(list.size, key = { list[it].key }) { i ->
             val t = list[i]
             val current = np.hasItem && np.key == t.key
@@ -555,6 +572,7 @@ private fun TrackList(vm: AppViewModel, list: List<Track>) {
                 }
                 if (Dedupe.isLiked(t, likedSet)) Icon(Ic.Heart, "Liked", Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
                 if (isDown) Icon(Ic.Check, "Downloaded", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+                if (!isDown && t.size > 0) Text("  " + mb(t.size), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (t.durationSec > 0) Text("  " + fmt(t.durationSec * 1000L), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Box {
                     IconButton(onClick = { menu = true }) { Icon(Ic.More, "More") }
@@ -722,6 +740,12 @@ fun SettingsScreen(vm: AppViewModel, openStorage: () -> Unit) {
             listOf("0" to "Off", "30" to "30 s", "60" to "1 min", "120" to "2 min"),
             minDur.toString(),
         ) { Settings.setMinDuration(it.toInt()) }
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+            val lo by Settings.lyricsOffsetMs.collectAsState()
+            Text(tr("Lyrics timing") + ": " + (if (lo > 0) "+" else "") + "%.1f".format(lo / 1000f) + " s", style = MaterialTheme.typography.bodyMedium)
+            Text(tr("Positive shows each line earlier. Lines already show 0.3 s early."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Slider(value = lo / 1000f, onValueChange = { Settings.setLyricsOffset((Math.round(it * 10) * 100)) }, valueRange = -1f..1f)
+        }
         SwitchRow("Online lookups", "Fill in genres (MusicBrainz) and fetch lyrics (LRCLIB). Sends only title, artist, album and duration.", online, true) { Settings.setOnlineLookups(it) }
         SwitchRow("Hide duplicates", "Show a song once when the same song is in several sources", hideDup, true) { Settings.setHideDuplicates(it) }
         Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -895,7 +919,16 @@ fun FullPlayer(vm: AppViewModel, np: NowPlaying, onClose: () -> Unit) {
     val queue by vm.queue.collectAsState()
     val cover = remember(np.key, tracks) { tracks.firstOrNull { it.key == np.key }?.coverFileId ?: 0 }
     BackHandler(enabled = showQueue || showLyrics) { showQueue = false; showLyrics = false }
-    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+    var dragY by remember { mutableStateOf(0f) }
+    Surface(
+        Modifier.fillMaxSize().graphicsLayer { translationY = dragY.coerceAtLeast(0f) * 0.5f }.pointerInput(Unit) {
+            androidx.compose.foundation.gestures.detectVerticalDragGestures(
+                onDragEnd = { if (dragY > 250f) onClose(); dragY = 0f },
+                onDragCancel = { dragY = 0f },
+            ) { _, d -> dragY += d }
+        },
+        color = MaterialTheme.colorScheme.background,
+    ) {
         Column(Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onClose) { Icon(Ic.Down, "Close") }
@@ -1031,6 +1064,8 @@ fun LyricsView(vm: AppViewModel, np: NowPlaying, modifier: Modifier, compact: Bo
             }
         }
     }
+    val offsetMs by Settings.lyricsOffsetMs.collectAsState()
+    val posNow by produceState(0L, np.key) { while (true) { value = vm.position(); kotlinx.coroutines.delay(100) } }
     Box(modifier, contentAlignment = Alignment.Center) {
         val r = state
         when {
@@ -1042,7 +1077,7 @@ fun LyricsView(vm: AppViewModel, np: NowPlaying, modifier: Modifier, compact: Bo
                 val l = r.getOrNull()!!
                 if (l.instrumental) Text(tr("Instrumental"), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 else if (l.synced.isNotEmpty()) {
-                    val cur = l.synced.indexOfLast { it.first <= np.positionMs }.coerceAtLeast(0)
+                    val cur = l.synced.indexOfLast { it.first <= posNow + 300 + offsetMs }.coerceAtLeast(0)
                     val ls = rememberLazyListState()
                     LaunchedEffect(cur) { ls.animateScrollToItem((cur - 2).coerceAtLeast(0)) }
                     LazyColumn(Modifier.fillMaxSize(), state = ls) {

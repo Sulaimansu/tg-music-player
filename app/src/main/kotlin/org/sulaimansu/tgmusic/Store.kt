@@ -26,6 +26,7 @@ object Settings {
     val language = MutableStateFlow("system") // system, en, ar
     val font = MutableStateFlow("system") // system, cairo, tajawal
     val fontScale = MutableStateFlow("normal") // small, normal, large, xl
+    val lyricsOffsetMs = MutableStateFlow(0) // user tweak for synced lyrics, -1000..1000
     val onlineLookups = MutableStateFlow(true) // genre (MusicBrainz) and lyrics (LRCLIB)
 
     fun init(ctx: Context) {
@@ -46,12 +47,14 @@ object Settings {
         font.value = sp.getString("font", "system") ?: "system"
         fontScale.value = sp.getString("fscale", "normal") ?: "normal"
         onlineLookups.value = sp.getBoolean("online", true)
+        lyricsOffsetMs.value = sp.getInt("lyroff", 0)
     }
 
     fun setThemeMode(v: String) { themeMode.value = v; sp.edit().putString("theme", v).apply() }
     fun setDynamic(v: Boolean) { dynamicColor.value = v; sp.edit().putBoolean("dynamic", v).apply() }
     fun setAmoled(v: Boolean) { amoled.value = v; sp.edit().putBoolean("amoled", v).apply() }
     fun setHideDuplicates(v: Boolean) { hideDuplicates.value = v; sp.edit().putBoolean("hidedup", v).apply() }
+    fun setLyricsOffset(v: Int) { lyricsOffsetMs.value = v.coerceIn(-1000, 1000); sp.edit().putInt("lyroff", v.coerceIn(-1000, 1000)).apply() }
     fun setOnlineLookups(v: Boolean) { onlineLookups.value = v; sp.edit().putBoolean("online", v).apply() }
     fun setLanguage(v: String) { language.value = v; Lang.code = v; sp.edit().putString("lang", v).apply() }
     fun setFont(v: String) { font.value = v; sp.edit().putString("font", v).apply() }
