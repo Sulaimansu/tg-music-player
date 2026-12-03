@@ -101,6 +101,9 @@ fun MainScaffold(vm: AppViewModel) {
     val bot by vm.botChat.collectAsState()
     var storage by remember { mutableStateOf(false) }
     var story by remember { mutableStateOf(false) }
+    var libReset by remember { mutableIntStateOf(0) }
+    // back from another tab returns to the library before the app closes
+    BackHandler(enabled = tab != 0 && bot == null && !storage && !full) { tab = 0 }
     BackHandler(enabled = storage && !full) { storage = false }
     BackHandler(enabled = full) { full = false }
     BackHandler(enabled = bot != null && !full) { vm.closeBot() }
@@ -124,7 +127,7 @@ fun MainScaffold(vm: AppViewModel) {
                                 )
                                 Column(
                                     Modifier.weight(1f).clip(RoundedCornerShape(24.dp)).background(bg)
-                                        .clickable { tab = i }.padding(vertical = 8.dp),
+                                        .clickable { if (bot != null) vm.closeBot(); storage = false; if (i == 0) libReset++; tab = i }.padding(vertical = 8.dp),
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                 ) {
                                     Icon(icon, null, tint = if (on) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant)
@@ -151,7 +154,7 @@ fun MainScaffold(vm: AppViewModel) {
                     label = "tabs",
                 ) { t ->
                     when (t) {
-                        0 -> LibraryScreen(vm, { tab = 1 }) { story = true }
+                        0 -> LibraryScreen(vm, { tab = 1 }, { story = true }, libReset)
                         1 -> SourcesScreen(vm)
                         else -> SettingsScreen(vm) { storage = true }
                     }
@@ -363,7 +366,7 @@ private fun groupTracks(mode: String, list: List<Track>): List<Group> = when (mo
 }
 
 @Composable
-fun LibraryScreen(vm: AppViewModel, openSources: () -> Unit, openStory: () -> Unit = {}) {
+fun LibraryScreen(vm: AppViewModel, openSources: () -> Unit, openStory: () -> Unit = {}, resetSignal: Int = 0) {
     val all by vm.tracks.collectAsState()
     val sources by vm.sources.collectAsState()
     val syncing by vm.syncing.collectAsState()
@@ -386,6 +389,7 @@ fun LibraryScreen(vm: AppViewModel, openSources: () -> Unit, openStory: () -> Un
     var drill by rememberSaveable { mutableStateOf<String?>(null) }
     var sortMenu by remember { mutableStateOf(false) }
     BackHandler(enabled = drill != null) { drill = null }
+    LaunchedEffect(resetSignal) { if (resetSignal > 0) drill = null }
 
     val base by vm.libraryBase.collectAsState()
     val hiddenNow by Library.hidden.collectAsState()

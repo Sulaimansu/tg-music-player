@@ -113,7 +113,7 @@ fun PlaylistsPage(vm: AppViewModel) {
                     Text(cur.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     val missing = cur.items.size - resolved.size
                     Text(
-                        tr("${resolved.size} tracks") + if (missing > 0) "  \u2022  " + tr("$missing not in your library"),
+                        tr("${resolved.size} tracks") + (if (missing > 0) "  \u2022  " + tr("$missing not in your library") else ""),
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
