@@ -179,11 +179,9 @@ object Online {
         var url = "https://lrclib.net/api/get?track_name=${enc(title)}&artist_name=${enc(artist)}"
         if (album.isNotBlank()) url += "&album_name=${enc(album)}"
         if (durationSec > 0) url += "&duration=$durationSec"
-        var body = http(url, 400)
-        var obj = body?.let { JSONObject(it) }
+        var obj: JSONObject? = try { http(url, 400)?.let { JSONObject(it) } } catch (_: Exception) { null }
         if (obj == null) {
-            val sb = http("https://lrclib.net/api/search?track_name=${enc(title)}&artist_name=${enc(artist)}", 400)
-            val arr = sb?.let { JSONArray(it) }
+            val arr = try { http("https://lrclib.net/api/search?track_name=${enc(title)}&artist_name=${enc(artist)}", 400)?.let { JSONArray(it) } } catch (_: Exception) { null }
             if (arr != null) for (i in 0 until arr.length()) {
                 val o = arr.getJSONObject(i)
                 val d = o.optDouble("duration", 0.0)

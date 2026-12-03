@@ -954,7 +954,7 @@ fun LyricsView(vm: AppViewModel, np: NowPlaying, modifier: Modifier) {
         when {
             !online -> Text(tr("Online lookups are off. Turn them on in Settings to fetch lyrics."), color = MaterialTheme.colorScheme.onSurfaceVariant)
             r == null -> CircularProgressIndicator()
-            r.isFailure -> Text(tr("Could not load lyrics (check the connection)."), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            r.isFailure -> Text(tr("No lyrics found for this song."), color = MaterialTheme.colorScheme.onSurfaceVariant)
             r.getOrNull() == null -> Text(tr("No lyrics found for this song."), color = MaterialTheme.colorScheme.onSurfaceVariant)
             else -> {
                 val l = r.getOrNull()!!
