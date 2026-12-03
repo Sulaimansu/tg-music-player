@@ -66,6 +66,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -356,6 +357,9 @@ fun LibraryScreen(vm: AppViewModel, openSources: () -> Unit, openStory: () -> Un
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var mode by rememberSaveable { mutableStateOf("songs") }
+    val modes = remember { listOf("songs", "top", "recent", "artists", "albums", "genres", "sources", "time") }
+    val pager = androidx.compose.foundation.pager.rememberPagerState(initialPage = modes.indexOf(mode).coerceAtLeast(0)) { modes.size }
+    LaunchedEffect(pager) { snapshotFlow { pager.currentPage }.collect { mode = modes[it] } }
     var query by rememberSaveable { mutableStateOf("") }
     var expanded by rememberSaveable { mutableStateOf(false) }
     var likedOnly by rememberSaveable { mutableStateOf(false) }
@@ -369,12 +373,13 @@ fun LibraryScreen(vm: AppViewModel, openSources: () -> Unit, openStory: () -> Un
     var qd by remember { mutableStateOf(query) }
     LaunchedEffect(query) { if (query.isNotEmpty()) kotlinx.coroutines.delay(200); qd = query }
     val playsNow by Library.plays.collectAsState()
-    val filtered = remember(base, qd, mode, hiddenNow, likedOnly, likedNow, playsNow) {
+    val cache = remember(base, qd, hiddenNow, likedOnly, likedNow, playsNow) { HashMap<String, List<Track>>() }
+    fun listFor(m: String): List<Track> = cache.getOrPut(m) {
         val tokens = skey(qd).split(" ").filter { it.isNotEmpty() }
         // hidden songs drop out right away; the background rebuild catches up afterwards
         val v0 = if (hiddenNow.isEmpty()) base else base.filter { it.key !in hiddenNow }
         val visible = if (likedOnly) v0.filter { Dedupe.isLiked(it, likedNow) } else v0
-        val pool = when (mode) {
+        val pool = when (m) {
             "recent" -> {
                 val since = (System.currentTimeMillis() / 1000L).toInt() - 24 * 3600
                 visible.filter { it.date >= since }.sortedByDescending { it.date }
@@ -385,12 +390,13 @@ fun LibraryScreen(vm: AppViewModel, openSources: () -> Unit, openStory: () -> Un
         }
         if (tokens.isEmpty()) pool else {
             val hit = pool.filter { t ->
-                val f = searchFields(mode, t).map { skey(it) }
+                val f = searchFields(m, t).map { skey(it) }
                 tokens.all { tk -> f.any { it.contains(tk) } }
             }
-            if (mode == "songs") hit.sortedBy { matchRank(tokens, it) } else hit
+            if (m == "songs") hit.sortedBy { matchRank(tokens, it) } else hit
         }
     }
+    val filtered = listFor(mode)
     val groups = remember(filtered, mode) { if (mode == "songs" || mode == "top" || mode == "recent") emptyList() else groupTracks(mode, filtered) }
 
     val focusMgr = androidx.compose.ui.platform.LocalFocusManager.current
@@ -449,7 +455,7 @@ fun LibraryScreen(vm: AppViewModel, openSources: () -> Unit, openStory: () -> Un
                     "songs" to "Songs", "top" to "Most played", "recent" to "Recent", "artists" to "Artists", "albums" to "Albums", "genres" to "Genres",
                     "sources" to "Sources", "time" to "Timeline",
                 ).forEach { (k, l) ->
-                    FilterChip(selected = mode == k, onClick = { mode = k }, label = { Text(tr(l)) })
+                    FilterChip(selected = mode == k, onClick = { scope.launch { pager.animateScrollToPage(modes.indexOf(k)) } }, label = { Text(tr(l)) })
                 }
                 FilterChip(selected = offline, onClick = { Settings.setOffline(!offline) }, label = { Text(tr("Downloaded only")) })
                 Spacer(Modifier.width(8.dp))
@@ -468,24 +474,13 @@ fun LibraryScreen(vm: AppViewModel, openSources: () -> Unit, openStory: () -> Un
             error?.let { android.widget.Toast.makeText(ctx, tr(it), android.widget.Toast.LENGTH_SHORT).show(); vm.error.value = null }
         }
 
-        val modes = listOf("songs", "top", "recent", "artists", "albums", "genres", "sources", "time")
-        val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
-        var swipeDx by remember { mutableStateOf(0f) }
-        Box(Modifier.weight(1f).pointerInput(drill, mode, rtl) {
-            detectHorizontalDragGestures(
-                onDragStart = { swipeDx = 0f },
-                onDragEnd = {
-                    if (drill == null && kotlin.math.abs(swipeDx) > 140f) {
-                        val forward = if (rtl) swipeDx > 0 else swipeDx < 0
-                        val ix = modes.indexOf(mode)
-                        val nx = (if (forward) ix + 1 else ix - 1).coerceIn(0, modes.lastIndex)
-                        mode = modes[nx]
-                    }
-                    swipeDx = 0f
-                },
-                onDragCancel = { swipeDx = 0f },
-            ) { _, d -> swipeDx += d }
-        }) {
+        androidx.compose.foundation.pager.HorizontalPager(
+            state = pager, modifier = Modifier.weight(1f), userScrollEnabled = drill == null, key = { modes[it] },
+        ) { page ->
+            val m = modes[page]
+            val filtered = listFor(m)
+            val groups = remember(filtered, m) { if (m == "songs" || m == "top" || m == "recent") emptyList() else groupTracks(m, filtered) }
+            Box(Modifier.fillMaxSize()) {
             when {
                 sources.isEmpty() -> Center {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(32.dp)) {
@@ -514,7 +509,7 @@ fun LibraryScreen(vm: AppViewModel, openSources: () -> Unit, openStory: () -> Un
                         TrackList(vm, g?.tracks.orEmpty())
                     }
                 }
-                mode == "songs" || mode == "top" || mode == "recent" -> Column(Modifier.fillMaxSize()) {
+                m == "songs" || m == "top" || m == "recent" -> Column(Modifier.fillMaxSize()) {
                     androidx.compose.animation.AnimatedVisibility(expanded) {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(tr("${filtered.size} tracks"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
@@ -532,14 +527,6 @@ fun LibraryScreen(vm: AppViewModel, openSources: () -> Unit, openStory: () -> Un
                     TrackList(vm, filtered)
                 }
                 else -> Column(Modifier.fillMaxSize()) {
-                    if (mode == "albums" || mode == "genres") {
-                        Text(
-                            tr("Albums and genres come from file tags, which are read when a track is downloaded or played."),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                        )
-                    }
                     LazyColumn(Modifier.fillMaxSize()) {
                         items(groups, key = { it.key }) { g ->
                             Row(
@@ -547,7 +534,7 @@ fun LibraryScreen(vm: AppViewModel, openSources: () -> Unit, openStory: () -> Un
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 val coverId = g.tracks.firstOrNull { it.coverFileId != 0 }?.coverFileId ?: 0
-                                if (mode == "albums") Cover(vm, coverId, g.label) else LetterBadge(g.label)
+                                if (m == "albums") Cover(vm, coverId, g.label) else LetterBadge(g.label)
                                 Spacer(Modifier.width(14.dp))
                                 Column(Modifier.weight(1f)) {
                                     Text(tr(g.label), maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
@@ -557,6 +544,7 @@ fun LibraryScreen(vm: AppViewModel, openSources: () -> Unit, openStory: () -> Un
                         }
                     }
                 }
+            }
             }
         }
     }
