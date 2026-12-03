@@ -484,7 +484,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }
             val h = c.getChatHistory(chatId = item.id, fromMessageId = 0L, offset = 0, limit = 40, onlyLocal = false)
-            (h as? TdlResult.Success)?.result?.messages?.forEach { upsertBot(toBotMsg(it, item)) }
+            (h as? TdlResult.Success)?.result?.messages?.forEach { m -> if (m != null) upsertBot(toBotMsg(m, item)) }
         }
     }
 
