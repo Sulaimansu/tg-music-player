@@ -936,16 +936,23 @@ fun FullPlayer(vm: AppViewModel, np: NowPlaying, onClose: () -> Unit) {
                 val curT = remember(np.key, tracks) { tracks.firstOrNull { it.key == np.key } }
                 val isDownNow = np.key in Library.downloaded.collectAsState().value
                 val bigBmp by produceState<ImageBitmap?>(null, np.key, isDownNow) {
-                    for (d in longArrayOf(0, 5_000, 30_000)) {
-                        if (d > 0) kotlinx.coroutines.delay(d)
-                        val bm = curT?.let { runCatching { vm.bigCover(it) }.getOrNull() }
-                        if (bm != null) { value = bm; break }
+                    val t = curT ?: return@produceState
+                    var tries = 0
+                    while (tries < 25) {
+                        // the embedded picture wins; it can be readable a few seconds into the stream
+                        val e = runCatching { vm.embeddedCover(t) }.getOrNull()
+                        if (e != null) { value = e; return@produceState }
+                        if (value == null) value = runCatching { vm.bigCover(t) }.getOrNull()
+                        kotlinx.coroutines.delay(if (tries < 3) 1500L else 3000L)
+                        tries++
                     }
                 }
                 val bb = bigBmp
                 Box(Modifier.swipeSongs(vm)) {
-                    if (bb != null) Image(bb, null, modifier = Modifier.size(240.dp).clip(RoundedCornerShape(28.dp)), contentScale = ContentScale.Crop)
-                    else Cover(vm, cover, np.title, 240, 28)
+                    androidx.compose.animation.Crossfade(bb, animationSpec = androidx.compose.animation.core.tween(400), label = "cover") { b ->
+                        if (b != null) Image(b, null, modifier = Modifier.size(240.dp).clip(RoundedCornerShape(28.dp)), contentScale = ContentScale.Crop)
+                        else Cover(vm, cover, np.title, 240, 28)
+                    }
                 }
                 Spacer(Modifier.height(16.dp))
                 Text(np.title, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)

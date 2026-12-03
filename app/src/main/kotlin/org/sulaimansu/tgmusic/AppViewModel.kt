@@ -308,16 +308,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val emb = coverFile(t.key, "emb")
             val ext = coverFile(t.key, "ext")
             val msg = (c.getMessage(chatId = t.chatId, messageId = t.messageId) as? TdlResult.Success)?.result
-            if (!emb.exists() && t.key in Library.downloaded.value) {
-                val path = fileOf(msg?.content)?.local?.path.orEmpty()
-                if (path.isNotEmpty()) runCatching {
-                    val r = android.media.MediaMetadataRetriever()
-                    try {
-                        r.setDataSource(path)
-                        r.embeddedPicture?.let { emb.writeBytes(it) }
-                    } finally { r.release() }
-                }
-            }
+            if (!emb.exists()) extractEmbedded(t, emb)
             if (!emb.exists() && !ext.exists()) {
                 val audio = (msg?.content as? dev.g000sha256.tdl.dto.MessageAudio)?.audio
                 val best = audio?.externalAlbumCovers?.maxByOrNull { it.width }
@@ -331,7 +322,49 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 runCatching { Online.lookupCoverArt(t.title, t.artist)?.let { ext.writeBytes(it) } }
             }
             val f = listOf(emb, ext).firstOrNull { it.exists() } ?: return@withContext null
-            decodeSampled(f, 1200)?.also { bigCache.put(t.key, it) }
+            decodeSampled(f, 1200)?.also { if (f == emb) bigCache.put(t.key, it) }
+        }
+    }
+
+    fun hasEmbedded(key: String) = coverFile(key, "emb").exists()
+
+    /** Cover picture from the audio file itself: from the first bytes while streaming (ID3v2/FLAC), or from the whole file. */
+    private suspend fun extractEmbedded(t: Track, emb: java.io.File) {
+        val f = (c.getFile(fileId = t.fileId) as? TdlResult.Success)?.result ?: return
+        val l = f.local
+        if (l.path.isEmpty()) return
+        val done = l.isDownloadingCompleted
+        var bytes = Id3.picture(l.path, if (done) Long.MAX_VALUE else l.downloadedPrefixSize)
+        if (bytes == null && done) {
+            runCatching {
+                val r = android.media.MediaMetadataRetriever()
+                try { r.setDataSource(l.path); bytes = r.embeddedPicture } finally { r.release() }
+            }
+        }
+        val b = bytes ?: return
+        val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(b, 0, b.size, o)
+        if (o.outWidth > 0) { emb.writeBytes(b); listCovers.remove(t.key); upgradeArtwork(t) }
+    }
+
+    /** The embedded picture if it can be read now (null otherwise); never touches the network. */
+    suspend fun embeddedCover(t: Track): ImageBitmap? = withContext(Dispatchers.IO) {
+        val emb = coverFile(t.key, "emb")
+        if (!emb.exists()) extractEmbedded(t, emb)
+        if (!emb.exists()) return@withContext null
+        bigCache.get(t.key)?.let { return@withContext it }
+        decodeSampled(emb, 1200)?.also { bigCache.put(t.key, it) }
+    }
+
+    /** Swaps the notification/lock-screen artwork of a queued item once a sharper cover exists (metadata only, no restart). */
+    private fun upgradeArtwork(t: Track) {
+        viewModelScope.launch {
+            val p = controller ?: return@launch
+            val art = artworkBytes(t) ?: return@launch
+            for (i in 0 until p.mediaItemCount) {
+                val item = p.getMediaItemAt(i)
+                if (item.mediaId == t.key) p.replaceMediaItem(i, withArtwork(item, art))
+            }
         }
     }
 
