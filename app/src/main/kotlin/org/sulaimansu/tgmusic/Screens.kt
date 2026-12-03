@@ -541,6 +541,11 @@ fun SourcesScreen(vm: AppViewModel) {
     LaunchedEffect(Unit) { vm.loadChats(folder) }
 
     val counts = remember(tracks) { tracks.groupingBy { it.chatId }.eachCount() }
+    val oldest = remember(tracks) {
+        val m = HashMap<Long, Int>()
+        for (t in tracks) { val o = m[t.chatId]; if (o == null || t.date < o) m[t.chatId] = t.date }
+        m
+    }
     val q = query.trim().lowercase()
     val local = chats.filter { (kind == "all" || it.kind == kind) && (q.isEmpty() || it.title.lowercase().contains(q)) }
     val localIds = local.map { it.id }.toSet()
@@ -588,6 +593,7 @@ fun SourcesScreen(vm: AppViewModel) {
                             Text(c.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
                             Text(
                                 kindLabel(c.kind) + (counts[c.id]?.let { "  \u2022  " + tr("$it tracks") } ?: "") +
+                                    (oldest[c.id]?.takeIf { it > 0 }?.let { "  \u2022  " + tr("oldest") + " " + android.text.format.DateFormat.format("yyyy-MM", it * 1000L) } ?: "") +
                                     (selected.firstOrNull { it.id == c.id }?.let { sr ->
                                         when {
                                             sr.lastSync > 0 -> "  \u2022  " + tr("synced") + " " + android.text.format.DateUtils.getRelativeTimeSpanString(sr.lastSync, System.currentTimeMillis(), android.text.format.DateUtils.MINUTE_IN_MILLIS)

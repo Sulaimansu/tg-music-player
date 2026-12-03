@@ -90,7 +90,7 @@ private val ar: Map<String, String> = mapOf(
     "Checking..." to "جارٍ التحقق...",
     "Allow installs from this app, then tap Update again" to "اسمح بالتثبيت من هذا التطبيق ثم اضغط تحديث مجدداً",
     "Unknown artist" to "فنان غير معروف", "Unknown album" to "ألبوم غير معروف", "Unknown genre" to "نوع غير معروف",
-    "synced" to "تمت المزامنة", "Language" to "اللغة", "Liked" to "المعجبة", "Like" to "إعجاب", "Unlike" to "إزالة الإعجاب",
+    "oldest" to "الأقدم", "synced" to "تمت المزامنة", "Language" to "اللغة", "Liked" to "المعجبة", "Like" to "إعجاب", "Unlike" to "إزالة الإعجاب",
     "Storage" to "التخزين", "Manage storage" to "إدارة التخزين", "Save to Downloads" to "حفظ في التنزيلات",
     "Delete from cache" to "حذف من الذاكرة المؤقتة", "Cached" to "مؤقتاً", "Saved" to "محفوظة", "All" to "الكل", "Select all" to "تحديد الكل",
     "Also save to Downloads" to "حفظ في التنزيلات أيضاً",
