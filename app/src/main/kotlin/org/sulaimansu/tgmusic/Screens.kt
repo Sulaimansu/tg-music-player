@@ -46,6 +46,8 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -368,7 +370,7 @@ fun LibraryScreen(vm: AppViewModel, openSources: () -> Unit) {
     val groups = remember(filtered, mode) { if (mode == "songs") emptyList() else groupTracks(mode, filtered) }
 
     val focusMgr = androidx.compose.ui.platform.LocalFocusManager.current
-    Column(Modifier.fillMaxSize().pointerInput(Unit) { androidx.compose.foundation.gestures.detectTapGestures { focusMgr.clearFocus() } }) {
+    Column(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { focusMgr.clearFocus() } }) {
         Row(
             Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -922,7 +924,7 @@ fun FullPlayer(vm: AppViewModel, np: NowPlaying, onClose: () -> Unit) {
     var dragY by remember { mutableStateOf(0f) }
     Surface(
         Modifier.fillMaxSize().graphicsLayer { translationY = dragY.coerceAtLeast(0f) * 0.5f }.pointerInput(Unit) {
-            androidx.compose.foundation.gestures.detectVerticalDragGestures(
+            detectVerticalDragGestures(
                 onDragEnd = { if (dragY > 250f) onClose(); dragY = 0f },
                 onDragCancel = { dragY = 0f },
             ) { _, d -> dragY += d }
@@ -944,8 +946,26 @@ fun FullPlayer(vm: AppViewModel, np: NowPlaying, onClose: () -> Unit) {
                 TextButton(onClick = { showLyrics = !showLyrics; showQueue = false }) {
                     Text(tr("Lyrics"), color = if (showLyrics) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
                 }
-                IconButton(onClick = { showQueue = !showQueue; showLyrics = false }) {
-                    Icon(Ic.Queue, "Queue", tint = if (showQueue) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
+                var pmenu by remember { mutableStateOf(false) }
+                val downNow by Library.downloaded.collectAsState()
+                Box {
+                    IconButton(onClick = { pmenu = true }) {
+                        Icon(Ic.More, "Options", tint = if (showQueue) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
+                    }
+                    DropdownMenu(pmenu, { pmenu = false }) {
+                        DropdownMenuItem(
+                            text = { Text(tr(if (showQueue) "Hide queue" else "Show queue")) },
+                            onClick = { showQueue = !showQueue; showLyrics = false; pmenu = false },
+                        )
+                        if (cur != null) {
+                            val isD = cur.key in downNow
+                            val sz = if (cur.size > 0) "  (" + mb(cur.size) + ")" else ""
+                            if (isD) DropdownMenuItem(text = { Text(tr("Delete from cache")) }, onClick = { vm.removeDownloads(listOf(cur)); pmenu = false })
+                            else DropdownMenuItem(text = { Text(tr("Download") + sz) }, onClick = { vm.download(listOf(cur)); pmenu = false })
+                            DropdownMenuItem(text = { Text(tr("Save to Downloads") + if (isD) sz else "") }, onClick = { Export.saveAll(listOf(cur)); pmenu = false })
+                            DropdownMenuItem(text = { Text(tr("Hide song")) }, onClick = { Library.hide(Dedupe.keysOf(cur)); pmenu = false })
+                        }
+                    }
                 }
             }
             if (showLyrics) {

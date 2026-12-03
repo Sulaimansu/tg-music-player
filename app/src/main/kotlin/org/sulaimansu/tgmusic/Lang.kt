@@ -77,6 +77,8 @@ private val ar: Map<String, String> = mapOf(
     "Online lookups are off. Turn them on in Settings to fetch lyrics." to "البحث عبر الإنترنت متوقف. فعّله من الإعدادات لجلب كلمات الأغاني.",
     "Lyrics timing" to "توقيت الكلمات",
     "Positive shows each line earlier. Lines already show 0.3 s early." to "القيمة الموجبة تُظهر كل سطر أبكر. تظهر الأسطر مبكرًا 0.3 ث أصلًا.",
+    "Show queue" to "عرض القائمة",
+    "Hide queue" to "إخفاء القائمة",
     "No results" to "لا نتائج",
     "Could not load lyrics (check the connection)." to "تعذّر تحميل الكلمات (تحقق من الاتصال).",
     "No lyrics found for this song." to "لم يتم العثور على كلمات لهذه الأغنية.",
