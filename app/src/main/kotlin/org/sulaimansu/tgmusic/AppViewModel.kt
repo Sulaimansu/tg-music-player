@@ -332,35 +332,35 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val emb = coverFile(t.key, "emb")
             val ext = coverFile(t.key, "ext")
             val onl = coverFile(t.key, "onl")
-            val msg = (c.getMessage(chatId = t.chatId, messageId = t.messageId) as? TdlResult.Success)?.result
-            if (!emb.exists()) extractEmbedded(t, emb)
+            val msg = runCatching { (c.getMessage(chatId = t.chatId, messageId = t.messageId) as? TdlResult.Success)?.result }.getOrNull()
+            runCatching { if (!emb.exists()) extractEmbedded(t, emb) }
             if (!emb.exists() && !ext.exists()) {
-                val audio = (msg?.content as? dev.g000sha256.tdl.dto.MessageAudio)?.audio
-                val best = audio?.externalAlbumCovers?.maxByOrNull { it.width }
-                if (best != null) runCatching {
-                    val p = (c.downloadFile(fileId = best.file.id, priority = 16, offset = 0L, limit = 0L, synchronous = true) as? TdlResult.Success)
-                        ?.result?.local?.path.orEmpty()
-                    if (p.isNotEmpty()) java.io.File(p).copyTo(ext, overwrite = true)
+                runCatching {
+                    val audio = (msg?.content as? dev.g000sha256.tdl.dto.MessageAudio)?.audio
+                    val best = audio?.externalAlbumCovers?.maxByOrNull { it.width }
+                    if (best != null) {
+                        val p = (c.downloadFile(fileId = best.file.id, priority = 16, offset = 0L, limit = 0L, synchronous = true) as? TdlResult.Success)
+                            ?.result?.local?.path.orEmpty()
+                        if (p.isNotEmpty()) java.io.File(p).copyTo(ext, overwrite = true)
+                    }
                 }
             }
             if (!emb.exists() && !ext.exists() && !onl.exists() && online && Settings.onlineLookups.value) {
-                runCatching { Online.lookupCoverArt(t.title, t.artist)?.let { onl.writeBytes(it) } }
+                runCatching { Online.lookupCoverArt(t.title, t.artist)?.let { if (it.size > 500) onl.writeBytes(it) } }
             }
-            // last resort: the very image the notification gets (Telegram's own thumbnail)
-            val f = listOf(emb, ext, onl).firstOrNull { it.exists() }
-                ?: return@withContext artworkBytes(t)?.let { b -> BitmapFactory.decodeByteArray(b, 0, b.size)?.asImageBitmap() }
-            decodeSampled(f, 1200)?.also { if (f == emb) bigCache.put(t.key, it) }
-        }
-    }
-
-    /** Deletes covers that were fetched (Telegram external or online) so they are looked up again; embedded art stays. */
-    fun clearFetchedCovers() {
-        viewModelScope.launch(Dispatchers.IO) {
-            coverDir.listFiles()?.forEach { f ->
-                val n = f.name
-                if (n.endsWith("_ext.jpg") || n.endsWith("_onl.jpg") || (n.startsWith("n_") && !n.endsWith("_e.jpg"))) f.delete()
+            // embedded, then Telegram's cover, then the strict online one; a file that cannot be decoded is dropped
+            for (f in listOf(emb, ext, onl)) {
+                if (!f.exists()) continue
+                val bmp = runCatching { decodeSampled(f, 1200) }.getOrNull()
+                if (bmp != null) { if (f == emb) bigCache.put(t.key, bmp); return@withContext bmp }
+                runCatching { f.delete() }
             }
-            bigCache.evictAll(); listCovers.evictAll()
+            // the same picture the notification uses (any saved copy, else Telegram's own thumbnail)
+            val saved = coverDir.listFiles { x -> x.name.startsWith("n_" + t.key.replace(':', '_') + "_") && x.length() > 0 }?.firstOrNull()
+            runCatching { saved?.let { decodeSampled(it, 1200) } }.getOrNull()?.let { return@withContext it }
+            val tb = artworkBytes(t)
+            if (tb != null) runCatching { BitmapFactory.decodeByteArray(tb, 0, tb.size)?.asImageBitmap() }.getOrNull()
+            else null
         }
     }
 
