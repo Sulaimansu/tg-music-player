@@ -46,8 +46,10 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -225,7 +227,9 @@ fun LetterBadge(label: String, size: Int = 48) {
 }
 
 @Composable
-fun SearchField(value: String, hint: String, onChange: (String) -> Unit) {
+fun SearchField(value: String, hint: String, autoFocus: Boolean = false, onChange: (String) -> Unit) {
+    val req = remember { androidx.compose.ui.focus.FocusRequester() }
+    LaunchedEffect(Unit) { if (autoFocus) runCatching { req.requestFocus() } }
     val fm = androidx.compose.ui.platform.LocalFocusManager.current
     val kb = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     var focused by remember { mutableStateOf(false) }
@@ -240,7 +244,7 @@ fun SearchField(value: String, hint: String, onChange: (String) -> Unit) {
         shape = RoundedCornerShape(28.dp),
         keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
         keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { fm.clearFocus(); kb?.hide() }, onDone = { fm.clearFocus(); kb?.hide() }),
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).onFocusChanged { focused = it.isFocused },
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).focusRequester(req).onFocusChanged { focused = it.isFocused },
     )
 }
 
@@ -344,6 +348,7 @@ fun LibraryScreen(vm: AppViewModel, openSources: () -> Unit) {
     val scope = rememberCoroutineScope()
     var mode by rememberSaveable { mutableStateOf("songs") }
     var query by rememberSaveable { mutableStateOf("") }
+    var expanded by rememberSaveable { mutableStateOf(false) }
     var likedOnly by rememberSaveable { mutableStateOf(false) }
     val likedNow by Library.liked.collectAsState()
     var drill by rememberSaveable { mutableStateOf<String?>(null) }
@@ -383,6 +388,7 @@ fun LibraryScreen(vm: AppViewModel, openSources: () -> Unit) {
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
+            IconButton(onClick = { expanded = !expanded; if (!expanded) query = "" }) { Icon(if (expanded) Ic.Close else Ic.Search, "Search") }
             IconButton(onClick = { vm.sync(full = false) }) { Icon(Ic.Refresh, "Sync") }
         }
         update?.let { u ->
@@ -397,7 +403,12 @@ fun LibraryScreen(vm: AppViewModel, openSources: () -> Unit) {
                 }
             }
         }
-        SearchField(query, "Search songs, artists, albums, sources") { query = it }
+        androidx.compose.animation.AnimatedVisibility(
+            visible = expanded,
+            enter = androidx.compose.animation.expandVertically(androidx.compose.animation.core.tween(280)) + androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(280)),
+            exit = androidx.compose.animation.shrinkVertically(androidx.compose.animation.core.tween(220)) + androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(160)),
+        ) { Column {
+        SearchField(query, "Search songs, artists, albums, sources", autoFocus = true) { query = it }
         if (drill == null) {
             Row(
                 Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
@@ -414,6 +425,7 @@ fun LibraryScreen(vm: AppViewModel, openSources: () -> Unit) {
                 FilterChip(selected = likedOnly, onClick = { likedOnly = !likedOnly }, label = { Text(tr("Liked")) })
             }
         }
+        } }
         if (syncing != null) {
             Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
                 Text(tr("Syncing  ${syncing}"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -455,6 +467,7 @@ fun LibraryScreen(vm: AppViewModel, openSources: () -> Unit) {
                     }
                 }
                 mode == "songs" -> Column(Modifier.fillMaxSize()) {
+                    androidx.compose.animation.AnimatedVisibility(expanded) {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(tr("${filtered.size} tracks"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
                         TextButton(onClick = { vm.download(filtered) }) { Icon(Ic.Download, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(dlLabel(filtered, downloaded)) }
@@ -466,6 +479,7 @@ fun LibraryScreen(vm: AppViewModel, openSources: () -> Unit) {
                                 }
                             }
                         }
+                    }
                     }
                     TrackList(vm, filtered)
                 }
@@ -718,6 +732,13 @@ fun SettingsScreen(vm: AppViewModel, openStorage: () -> Unit) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 12.dp)) {
         Text(tr("Settings"), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
 
+        var stab by rememberSaveable { mutableStateOf(0) }
+        androidx.compose.material3.ScrollableTabRow(selectedTabIndex = stab, edgePadding = 8.dp, containerColor = androidx.compose.ui.graphics.Color.Transparent) {
+            listOf("Look", "Library", "Storage", "App").forEachIndexed { i, n ->
+                androidx.compose.material3.Tab(selected = stab == i, onClick = { stab = i }, text = { Text(tr(n)) })
+            }
+        }
+        if (stab == 0) Column {
         SectionTitle("Appearance")
         ChipRow("Theme", listOf("system" to "System", "light" to "Light", "dark" to "Dark"), theme) { Settings.setThemeMode(it) }
         ChipRow("Language", listOf("system" to "System", "en" to "English", "ar" to "\u0627\u0644\u0639\u0631\u0628\u064A\u0629"), lang) { Settings.setLanguage(it) }
@@ -731,6 +752,8 @@ fun SettingsScreen(vm: AppViewModel, openStorage: () -> Unit) {
         ) { Settings.setDynamic(it) }
         SwitchRow("Pure black (AMOLED)", "Black background in dark theme", amoled, true) { Settings.setAmoled(it) }
 
+        }
+        if (stab == 1) Column {
         SectionTitle("Library")
         ChipRow(
             "Default sort",
@@ -789,6 +812,8 @@ fun SettingsScreen(vm: AppViewModel, openStorage: () -> Unit) {
             OutlinedButton(onClick = { vm.clearIndex() }) { Text(tr("Clear index")) }
         }
 
+        }
+        if (stab == 2) Column {
         SectionTitle("Offline")
         SwitchRow("Also save to Downloads", "Songs you download are also copied to Downloads/TG Music, so other apps can see them. This uses extra storage.", saveDev, true) { Settings.setSaveToDevice(it) }
         Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -809,6 +834,8 @@ fun SettingsScreen(vm: AppViewModel, openStorage: () -> Unit) {
         }
         if (note != null) Text(tr(note ?: ""), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
 
+        }
+        if (stab == 3) Column {
         SectionTitle("Updates")
         Text(
             tr("Installed version ${BuildConfig.VERSION_NAME}") + (ustatus?.let { "\n" + tr(it) } ?: ""),
@@ -835,6 +862,7 @@ fun SettingsScreen(vm: AppViewModel, openStorage: () -> Unit) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 16.dp),
         )
+        }
     }
 }
 
@@ -921,6 +949,33 @@ fun FullPlayer(vm: AppViewModel, np: NowPlaying, onClose: () -> Unit) {
     val queue by vm.queue.collectAsState()
     val cover = remember(np.key, tracks) { tracks.firstOrNull { it.key == np.key }?.coverFileId ?: 0 }
     BackHandler(enabled = showQueue || showLyrics) { showQueue = false; showLyrics = false }
+        val curT = remember(np.key, tracks) { tracks.firstOrNull { it.key == np.key } }
+        val isDownNow = np.key in Library.downloaded.collectAsState().value
+        val bigBmp by produceState<ImageBitmap?>(null, np.key, isDownNow) {
+            val t = curT ?: return@produceState
+            var tries = 0
+            while (tries < 25) {
+                // the embedded picture wins; it can be readable a few seconds into the stream
+                val e = runCatching { vm.embeddedCover(t) }.getOrNull()
+                if (e != null) { value = e; return@produceState }
+                if (value == null || tries == 3) value = runCatching { vm.bigCover(t, online = tries >= 3) }.getOrNull() ?: value
+                kotlinx.coroutines.delay(if (tries < 3) 1500L else 3000L)
+                tries++
+            }
+        }
+        val bb = bigBmp
+    val bb = bigBmp
+    val blurBg = remember(bb) {
+        bb?.let {
+            runCatching {
+                val src = it.asAndroidBitmap()
+                val mid = android.graphics.Bitmap.createScaledBitmap(src, 120, 120, true)
+                android.graphics.Bitmap.createScaledBitmap(mid, 20, 20, true).asImageBitmap()
+            }.getOrNull()
+        }
+    }
+    val cfg = androidx.compose.ui.platform.LocalConfiguration.current
+    val side = minOf(cfg.screenWidthDp - 32, (cfg.screenHeightDp * 0.46f).toInt())
     var dragY by remember { mutableStateOf(0f) }
     Surface(
         Modifier.fillMaxSize().graphicsLayer { translationY = dragY.coerceAtLeast(0f) * 0.5f }.pointerInput(Unit) {
@@ -931,7 +986,12 @@ fun FullPlayer(vm: AppViewModel, np: NowPlaying, onClose: () -> Unit) {
         },
         color = MaterialTheme.colorScheme.background,
     ) {
-        Column(Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(Modifier.fillMaxSize()) {
+        androidx.compose.animation.Crossfade(blurBg, animationSpec = androidx.compose.animation.core.tween(600), label = "bg") { bg ->
+            if (bg != null) Image(bg, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, filterQuality = androidx.compose.ui.graphics.FilterQuality.Medium)
+        }
+        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background.copy(alpha = if (blurBg != null) 0.55f else 0f)))
+        Column(Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onClose) { Icon(Ic.Down, "Close") }
                 Spacer(Modifier.weight(1f))
@@ -986,25 +1046,10 @@ fun FullPlayer(vm: AppViewModel, np: NowPlaying, onClose: () -> Unit) {
                 }
             } else {
                 Spacer(Modifier.height(8.dp))
-                val curT = remember(np.key, tracks) { tracks.firstOrNull { it.key == np.key } }
-                val isDownNow = np.key in Library.downloaded.collectAsState().value
-                val bigBmp by produceState<ImageBitmap?>(null, np.key, isDownNow) {
-                    val t = curT ?: return@produceState
-                    var tries = 0
-                    while (tries < 25) {
-                        // the embedded picture wins; it can be readable a few seconds into the stream
-                        val e = runCatching { vm.embeddedCover(t) }.getOrNull()
-                        if (e != null) { value = e; return@produceState }
-                        if (value == null || tries == 3) value = runCatching { vm.bigCover(t, online = tries >= 3) }.getOrNull() ?: value
-                        kotlinx.coroutines.delay(if (tries < 3) 1500L else 3000L)
-                        tries++
-                    }
-                }
-                val bb = bigBmp
                 Box(Modifier.swipeSongs(vm)) {
                     androidx.compose.animation.Crossfade(bb, animationSpec = androidx.compose.animation.core.tween(400), label = "cover") { b ->
-                        if (b != null) Image(b, null, modifier = Modifier.size(240.dp).clip(RoundedCornerShape(28.dp)), contentScale = ContentScale.Crop)
-                        else Cover(vm, cover, np.title, 240, 28)
+                        if (b != null) Image(b, null, modifier = Modifier.size(side.dp).clip(RoundedCornerShape(28.dp)), contentScale = ContentScale.Crop)
+                        else Cover(vm, cover, np.title, side, 28)
                     }
                 }
                 Spacer(Modifier.height(16.dp))
@@ -1065,6 +1110,7 @@ fun FullPlayer(vm: AppViewModel, np: NowPlaying, onClose: () -> Unit) {
             }
             Spacer(Modifier.height(24.dp))
         }
+        }
     }
 }
 
@@ -1074,7 +1120,6 @@ fun LyricsView(vm: AppViewModel, np: NowPlaying, modifier: Modifier, compact: Bo
     val online by Settings.onlineLookups.collectAsState()
     val tracks by vm.tracks.collectAsState()
     val t = remember(np.key, tracks) { tracks.firstOrNull { it.key == np.key } }
-    // null = loading, Result.failure = error
     val state by produceState<Result<LyricsResult?>?>(null, np.key, online) {
         value = null
         if (!online) return@produceState
@@ -1086,37 +1131,70 @@ fun LyricsView(vm: AppViewModel, np: NowPlaying, modifier: Modifier, compact: Bo
     }
     val offsetMs by Settings.lyricsOffsetMs.collectAsState()
     val posNow by produceState(0L, np.key) { while (true) { value = vm.position(); kotlinx.coroutines.delay(100) } }
-    Box(modifier, contentAlignment = Alignment.Center) {
+    val center = androidx.compose.ui.text.style.TextAlign.Center
+    val dir = androidx.compose.ui.text.style.TextDirection.Content
+    val dim = MaterialTheme.colorScheme.onSurfaceVariant
+    androidx.compose.foundation.layout.BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
         val r = state
         when {
-            !online -> if (!compact) Text(tr("Online lookups are off. Turn them on in Settings to fetch lyrics."), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            !online -> if (!compact) Text(tr("Online lookups are off. Turn them on in Settings to fetch lyrics."), color = dim, textAlign = center)
             r == null -> CircularProgressIndicator(Modifier.size(if (compact) 20.dp else 40.dp))
-            r.isFailure -> if (!compact) Text(tr("No lyrics found for this song."), color = MaterialTheme.colorScheme.onSurfaceVariant)
-            r.getOrNull() == null -> if (!compact) Text(tr("No lyrics found for this song."), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            r.isFailure -> if (!compact) Text(tr("No lyrics found for this song."), color = dim)
+            r.getOrNull() == null -> if (!compact) Text(tr("No lyrics found for this song."), color = dim)
             else -> {
                 val l = r.getOrNull()!!
-                if (l.instrumental) Text(tr("Instrumental"), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                else if (l.synced.isNotEmpty()) {
-                    val cur = l.synced.indexOfLast { it.first <= posNow + 300 + offsetMs }.coerceAtLeast(0)
+                val hasSync = l.synced.isNotEmpty()
+                val cur = if (hasSync) l.synced.indexOfLast { it.first <= posNow + 300 + offsetMs }.coerceAtLeast(0) else 0
+                if (l.instrumental) Text(tr("Instrumental"), color = dim)
+                else if (compact) {
+                    // one centered line: follows the song when the lyrics are timed, and can always be moved by hand
+                    val lines = remember(l) { if (hasSync) l.synced.map { it.second.ifBlank { "\u266A" } } else l.plain.lines().filter { it.isNotBlank() } }
+                    if (lines.isNotEmpty()) {
+                        var manual by remember(np.key) { mutableStateOf<Int?>(null) }
+                        LaunchedEffect(cur) { if (hasSync) manual = null }
+                        val i = (manual ?: cur).coerceIn(0, lines.lastIndex)
+                        Box(
+                            Modifier.fillMaxSize().pointerInput(lines.size, i) {
+                                var acc = 0f
+                                detectVerticalDragGestures(onDragStart = { acc = 0f }, onDragEnd = { acc = 0f }) { ch, d ->
+                                    ch.consume()
+                                    acc += d
+                                    if (acc < -60f) { manual = (i + 1).coerceAtMost(lines.lastIndex); acc = 0f }
+                                    else if (acc > 60f) { manual = (i - 1).coerceAtLeast(0); acc = 0f }
+                                }
+                            },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            androidx.compose.animation.Crossfade(i, animationSpec = androidx.compose.animation.core.tween(250), label = "lyric") { k ->
+                                Text(
+                                    lines[k.coerceIn(0, lines.lastIndex)], Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+                                    style = MaterialTheme.typography.titleLarge.copy(textDirection = dir, textAlign = center),
+                                    color = MaterialTheme.colorScheme.onBackground, maxLines = 4, overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                }
+                else if (hasSync) {
                     val ls = rememberLazyListState()
-                    LaunchedEffect(cur) { ls.animateScrollToItem((cur - 2).coerceAtLeast(0)) }
-                    LazyColumn(Modifier.fillMaxSize(), state = ls) {
+                    LaunchedEffect(cur) { ls.animateScrollToItem(cur) }
+                    LazyColumn(Modifier.fillMaxSize(), state = ls, contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = maxHeight / 2)) {
                         items(l.synced.size) { i ->
                             Text(
                                 l.synced[i].second.ifBlank { "\u266A" },
-                                style = MaterialTheme.typography.titleMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Content, textAlign = androidx.compose.ui.text.style.TextAlign.Start),
+                                style = MaterialTheme.typography.titleMedium.copy(textDirection = dir, textAlign = center),
                                 fontWeight = if (i == cur) FontWeight.Bold else FontWeight.Normal,
-                                color = if (i == cur) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = if (i == cur) MaterialTheme.colorScheme.primary else dim,
                                 modifier = Modifier.fillMaxWidth().clickable { vm.seekTo(l.synced[i].first) }.padding(vertical = 8.dp),
                             )
                         }
                     }
                 } else {
-                    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = maxHeight / 4), horizontalAlignment = Alignment.CenterHorizontally) {
                         l.plain.split("\n").forEach { line ->
                             Text(
                                 line.ifBlank { " " }, Modifier.fillMaxWidth(),
-                                style = MaterialTheme.typography.bodyLarge.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Content, textAlign = androidx.compose.ui.text.style.TextAlign.Start),
+                                style = MaterialTheme.typography.bodyLarge.copy(textDirection = dir, textAlign = center),
                             )
                         }
                     }
