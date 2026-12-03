@@ -61,6 +61,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.animation.togetherWith
 import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
@@ -92,12 +94,36 @@ fun MainScaffold(vm: AppViewModel) {
     Box(Modifier.fillMaxSize()) {
         Scaffold(
             bottomBar = {
-                Column {
+                Column(Modifier.padding(horizontal = 12.dp).padding(bottom = 8.dp).navigationBarsPadding(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (np.hasItem) MiniPlayer(vm, np) { full = true }
-                    NavigationBar {
-                        NavigationBarItem(tab == 0, { tab = 0 }, { Icon(Ic.Library, null) }, label = { Text(tr("Library")) })
-                        NavigationBarItem(tab == 1, { tab = 1 }, { Icon(Ic.People, null) }, label = { Text(tr("Sources")) })
-                        NavigationBarItem(tab == 2, { tab = 2 }, { Icon(Ic.Settings, null) }, label = { Text(tr("Settings")) })
+                    Surface(
+                        shape = RoundedCornerShape(32.dp),
+                        tonalElevation = 6.dp,
+                        shadowElevation = 6.dp,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(Modifier.padding(horizontal = 8.dp, vertical = 8.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
+                            listOf(Triple(0, Ic.Library, "Library"), Triple(1, Ic.People, "Sources"), Triple(2, Ic.Settings, "Settings")).forEach { (i, icon, label) ->
+                                val on = tab == i
+                                val bg by androidx.compose.animation.animateColorAsState(
+                                    if (on) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+                                    androidx.compose.animation.core.tween(180), label = "pill",
+                                )
+                                Column(
+                                    Modifier.weight(1f).clip(RoundedCornerShape(24.dp)).background(bg)
+                                        .clickable { tab = i }.padding(vertical = 8.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                ) {
+                                    Icon(icon, null, tint = if (on) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(
+                                        tr(label),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = if (on) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        fontWeight = if (on) FontWeight.Bold else FontWeight.Normal,
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             },
@@ -770,7 +796,7 @@ private fun ChipRow(title: String, options: List<Pair<String, String>>, current:
 fun MiniPlayer(vm: AppViewModel, np: NowPlaying, onOpen: () -> Unit) {
     val tracks by vm.tracks.collectAsState()
     val cover = remember(np.key, tracks) { tracks.firstOrNull { it.key == np.key }?.coverFileId ?: 0 }
-    Surface(tonalElevation = 3.dp, modifier = Modifier.fillMaxWidth().clickable { onOpen() }) {
+    Surface(shape = RoundedCornerShape(24.dp), tonalElevation = 6.dp, shadowElevation = 4.dp, modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).clickable { onOpen() }) {
         Column {
             val frac = if (np.durationMs > 0) (np.positionMs.toFloat() / np.durationMs).coerceIn(0f, 1f) else 0f
             LinearProgressIndicator(progress = { frac }, modifier = Modifier.fillMaxWidth().height(2.dp))
