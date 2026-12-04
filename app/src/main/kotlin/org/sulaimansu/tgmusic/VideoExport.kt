@@ -26,7 +26,7 @@ object VideoExport {
     private const val W = 1080
     private const val H = 1920
     private const val FPS = 30
-    private const val VIDEO_BITRATE = 10_000_000
+    private const val VIDEO_BITRATE = 5_000_000
     private const val AUDIO_BITRATE = 128_000
 
     @Volatile var running = false
@@ -121,7 +121,9 @@ object VideoExport {
                 if (i < 0) continue
                 val buf = venc.getOutputBuffer(i)!!
                 if (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0 && info.size > 0 && muxer != null) {
+                    // the encoder surface stamps frames with the device uptime clock: rebase so the file starts at 0
                     if (firstVideoPts < 0) firstVideoPts = info.presentationTimeUs
+                    info.presentationTimeUs = (info.presentationTimeUs - firstVideoPts).coerceAtLeast(0L)
                     muxer!!.writeSampleData(vTrack, buf, info)
                 }
                 venc.releaseOutputBuffer(i, false)
@@ -130,12 +132,15 @@ object VideoExport {
         }
 
         // feed a silence chunk so the audio format (and thus the muxer) is ready before the first video frame lands
+        var silenceUs = 0L
         run {
             val i = aenc.dequeueInputBuffer(10_000)
             if (i >= 0) {
                 val buf = aenc.getInputBuffer(i)!!
                 buf.clear()
                 val n = (buf.remaining() / (2 * channels)) * (2 * channels)
+                silenceUs = n / (2 * channels) * 1_000_000L / rate
+                buf.put(ByteArray(n)) // real silence
                 aenc.queueInputBuffer(i, 0, n, 0, 0)
             }
             var tries = 0
@@ -206,7 +211,7 @@ object VideoExport {
         val pcmBytes = synchronized(pcm) { pcm.toByteArray() }
         val frameBytes = 2 * channels
         var off = 0
-        var pts = firstVideoPts.coerceAtLeast(0L)
+        var pts = silenceUs // audio timeline starts at 0 like the rebased video, after the silence primer
         while (off < pcmBytes.size) {
             val i = aenc.dequeueInputBuffer(10_000)
             if (i >= 0) {
