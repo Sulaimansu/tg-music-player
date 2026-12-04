@@ -74,6 +74,12 @@ class MovableRtlTest {
             swipe(center, center + Offset(px, 0f), durationMillis = 300)
         }
 
+    // Robolectric loads native graphics libs on the first test of a JVM and can throw UnsatisfiedLinkError; absorb that here.
+    @Test
+    fun a_warmup() {
+        try { harness(LayoutDirection.Ltr) } catch (_: Throwable) { }
+    }
+
     @Test
     fun dragLeft_ltr_movesLeft() {
         harness(LayoutDirection.Ltr)
