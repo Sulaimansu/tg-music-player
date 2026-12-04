@@ -11,6 +11,8 @@ import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
 import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.asAndroidBitmap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -25,8 +27,9 @@ import java.nio.ByteBuffer
 object VideoExport {
     private const val W = 1080
     private const val H = 1920
-    private const val FPS = 30
-    private const val VIDEO_BITRATE = 5_000_000
+    private const val FPS = 60
+    private const val BG = 0xFF101014.toInt()
+    private const val VIDEO_BITRATE = 8_000_000
     private const val AUDIO_BITRATE = 128_000
 
     @Volatile var running = false
@@ -70,14 +73,23 @@ object VideoExport {
         val cleanups = mutableListOf<() -> Unit>()
         try {
         stage = "video encoder setup"
-        val vf = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, W, H).apply {
+        var fps = FPS
+        fun videoFormat(f: Int) = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, W, H).apply {
             setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
             setInteger(MediaFormat.KEY_BIT_RATE, VIDEO_BITRATE)
-            setInteger(MediaFormat.KEY_FRAME_RATE, FPS)
+            setInteger(MediaFormat.KEY_FRAME_RATE, f)
             setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
         }
-        val venc = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
-        venc.configure(vf, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+        var venc = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
+        try {
+            venc.configure(videoFormat(fps), null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+        } catch (e: Exception) {
+            // this device's AVC encoder refuses 1080x1920 at 60 fps: fall back to 30
+            runCatching { venc.release() }
+            fps = 30
+            venc = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
+            venc.configure(videoFormat(fps), null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+        }
         val surface = venc.createInputSurface()
         venc.start()
         cleanups.add { venc.stop() }; cleanups.add { venc.release() }; cleanups.add { surface.release() }
@@ -138,7 +150,7 @@ object VideoExport {
             if (i >= 0) {
                 val buf = aenc.getInputBuffer(i)!!
                 buf.clear()
-                val n = (buf.remaining() / (2 * channels)) * (2 * channels)
+                val n = minOf(buf.remaining() / (2 * channels), 1024) * (2 * channels)
                 silenceUs = n / (2 * channels) * 1_000_000L / rate
                 buf.put(ByteArray(n)) // real silence
                 aenc.queueInputBuffer(i, 0, n, 0, 0)
@@ -168,34 +180,60 @@ object VideoExport {
             }
         }
 
-        // video: capture frames in realtime while the song plays
+        // video: draw the recorded card layer straight into the encoder surface (GPU, no bitmap readback) in realtime
         stage = "capturing frames"
         var okFrames = 0
-        val totalFrames = seconds * FPS
-        val frameNs = 1_000_000_000L / FPS
+        val frameNs = 1_000_000_000L / fps
+        val totalNs = seconds * 1_000_000_000L
+        var useHw = true
+        val dens = androidx.compose.ui.unit.Density(1f)
+        // audio recorded before the first frame belongs to setup, not to the video
+        synchronized(pcm) { pcm.reset() }
         val start = System.nanoTime()
         var frame = 0
-        while (frame < totalFrames) {
-        val bmp = withContext(Dispatchers.Main) {
-                runCatching { layer.toImageBitmap().asAndroidBitmap() }.getOrNull()
+        while (System.nanoTime() - start < totalNs) {
+            withContext(Dispatchers.Main) {
+                val lw = layer.size.width.toFloat(); val lh = layer.size.height.toFloat()
+                if (lw > 0f && lh > 0f) {
+                    // whole card visible: scale to fit inside 1080x1920 and pad with the app background
+                    val sc = minOf(W / lw, H / lh)
+                    val tx = (W - lw * sc) / 2f; val ty = (H - lh * sc) / 2f
+                    if (useHw) {
+                        try {
+                            val c = surface.lockHardwareCanvas()
+                            try {
+                                c.drawColor(BG)
+                                androidx.compose.ui.graphics.drawscope.CanvasDrawScope().draw(dens, androidx.compose.ui.unit.LayoutDirection.Ltr, androidx.compose.ui.graphics.Canvas(c), androidx.compose.ui.geometry.Size(W.toFloat(), H.toFloat())) {
+                                    withTransform({ translate(tx, ty); scale(sc, sc, androidx.compose.ui.geometry.Offset.Zero) }) { drawLayer(layer) }
+                                }
+                            } finally { surface.unlockCanvasAndPost(c) }
+                            okFrames++
+                        } catch (e: Exception) {
+                            if (okFrames > 0) throw e
+                            useHw = false // GPU draw is not available here: use the slower bitmap path
+                        }
+                    }
+                    if (!useHw) {
+                        val bmp = runCatching { layer.toImageBitmap().asAndroidBitmap() }.getOrNull()
+                        if (bmp != null) {
+                            val soft = if (bmp.config == Bitmap.Config.HARDWARE) (bmp.copy(Bitmap.Config.ARGB_8888, false) ?: throw IllegalStateException("bitmap copy failed")) else bmp
+                            val canvas = surface.lockCanvas(null)
+                            canvas.drawColor(BG)
+                            val m = android.graphics.Matrix().apply { postScale(sc, sc); postTranslate(tx, ty) }
+                            canvas.drawBitmap(soft, m, android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG))
+                            surface.unlockCanvasAndPost(canvas)
+                            if (soft != bmp) soft.recycle()
+                            okFrames++
+                        }
+                    }
+                }
+                Unit
             }
-            if (bmp != null) {
-                // the card bitmap can be hardware-backed; the encoder surface's software canvas cannot draw those
-                val soft = if (bmp.config == Bitmap.Config.HARDWARE) (bmp.copy(Bitmap.Config.ARGB_8888, false) ?: throw IllegalStateException("bitmap copy failed")) else bmp
-                val scaled = Bitmap.createScaledBitmap(cropCenter(soft), W, H, true)
-                val canvas = surface.lockCanvas(null)
-                canvas.drawColor(android.graphics.Color.BLACK)
-                canvas.drawBitmap(scaled, 0f, 0f, null)
-                surface.unlockCanvasAndPost(canvas)
-                if (scaled != soft) scaled.recycle()
-                if (soft != bmp) soft.recycle()
-                okFrames++
-            } else if (frame == 29 && okFrames == 0) throw IllegalStateException("card capture returned no image")
+            if (okFrames == 0 && System.nanoTime() - start > 1_500_000_000L) throw IllegalStateException("card capture returned no image")
             drainVideo()
             frame++
-            onProgress(frame.toFloat() / totalFrames * 0.8f)
-            val target = start + frame * frameNs
-            val wait = target - System.nanoTime()
+            onProgress(((System.nanoTime() - start).toFloat() / totalNs).coerceAtMost(1f) * 0.8f)
+            val wait = start + frame * frameNs - System.nanoTime()
             if (wait > 0) delay(wait / 1_000_000)
         }
         stage = "finishing video"
