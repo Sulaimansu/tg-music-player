@@ -30,6 +30,7 @@ import org.robolectric.annotation.Config
  * "sticks on the left and never drags to the left at all".
  * Drives the real Movable composable with injected touch swipes.
  */
+@org.junit.FixMethodOrder(org.junit.runners.MethodSorters.NAME_ASCENDING)
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class MovableRtlTest {
