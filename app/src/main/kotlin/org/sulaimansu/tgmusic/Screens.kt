@@ -880,6 +880,7 @@ fun SettingsScreen(vm: AppViewModel, openStorage: () -> Unit) {
     val checkUpd by Settings.checkUpdates.collectAsState()
     val hideDup by Settings.hideDuplicates.collectAsState()
     val online by Settings.onlineLookups.collectAsState()
+    val trackOn by Settings.trackListening.collectAsState()
     val saveDev by Settings.saveToDevice.collectAsState()
     val lang by Settings.language.collectAsState()
     val fontSel by Settings.font.collectAsState()
@@ -941,6 +942,7 @@ fun SettingsScreen(vm: AppViewModel, openStorage: () -> Unit) {
             Text(tr("Positive shows each line earlier. Lines already show 0.3 s early."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Slider(value = lo / 1000f, onValueChange = { Settings.setLyricsOffset((Math.round(it * 10) * 100)) }, valueRange = -1f..1f)
         }
+        SwitchRow("Remember what I listen to", "Keeps a private listening history on this phone for a future summary. It never leaves the phone.", trackOn, true) { Settings.setTrackListening(it) }
         SwitchRow("Online lookups", "Fill in genres (MusicBrainz) and fetch lyrics (LRCLIB). Sends only title, artist, album and duration. Covers never use the internet.", online, true) { Settings.setOnlineLookups(it) }
         SwitchRow("Hide duplicates", "Show a song once when the same song is in several sources", hideDup, true) { Settings.setHideDuplicates(it) }
         Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -981,6 +983,7 @@ fun SettingsScreen(vm: AppViewModel, openStorage: () -> Unit) {
             OutlinedButton(onClick = { vm.rebuildIndex() }) { Text(tr("Rebuild index")) }
             OutlinedButton(onClick = { vm.clearIndex() }) { Text(tr("Clear index")) }
             OutlinedButton(onClick = { vm.clearLyrics() }) { Text(tr("Clear lyrics")) }
+            OutlinedButton(onClick = { ListenLog.clear() }) { Text(tr("Erase listening history")) }
         }
 
         }

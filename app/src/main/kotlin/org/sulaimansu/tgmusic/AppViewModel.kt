@@ -186,6 +186,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private var plStart = 0L
+    private fun logPlay(key: String, forced: String?) {
+        if (key.isEmpty()) return
+        val t = Library.tracks.value.firstOrNull { it.key == key } ?: return
+        val dur = t.durationSec
+        val ended = forced ?: when {
+            dur > 0 && plMs >= dur * 1000L * 0.85 -> "done"
+            plMs < 30_000L -> "skip_early"
+            else -> "skip"
+        }
+        ListenLog.play(plStart, key, t.title, t.artist, dur, plMs, ended)
+    }
+
     private var plKey = ""
     private var plMs = 0L
     private var plCounted = false
@@ -194,7 +207,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val p = controller ?: return
         run {
             val k = p.currentMediaItem?.mediaId.orEmpty()
-            if (k != plKey) { val prev = plKey; plKey = k; plMs = 0; plCounted = false; onTrackChanged(prev, k) }
+            if (k != plKey) {
+                val prev = plKey
+                runCatching { logPlay(prev, if (k.isEmpty()) "stop" else null) }
+                plKey = k; plMs = 0; plCounted = false; plStart = System.currentTimeMillis()
+                onTrackChanged(prev, k)
+            }
             if (p.isPlaying) plMs += 500
             if (plCounted && p.currentPosition < 1500) { plCounted = false; plMs = 0 }
             val dur = p.duration.coerceAtLeast(0L)

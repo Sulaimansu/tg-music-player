@@ -35,6 +35,7 @@ object Settings {
     val storyPulse = MutableStateFlow(true)
     val storyVideo = MutableStateFlow(true)
     val storyParticles = MutableStateFlow("off") // off, embers, ash, snow, fireflies, bubbles
+    val trackListening = MutableStateFlow(true) // local listening history for the taste summary
     val onlineLookups = MutableStateFlow(true) // genre (MusicBrainz) and lyrics (LRCLIB)
 
     fun init(ctx: Context) {
@@ -55,6 +56,7 @@ object Settings {
         font.value = sp.getString("font", "system") ?: "system"
         fontScale.value = sp.getString("fscale", "normal") ?: "normal"
         onlineLookups.value = sp.getBoolean("online", true)
+        trackListening.value = sp.getBoolean("tracklisten", true)
         lyricsOffsetMs.value = sp.getInt("lyroff", 0)
         showStory.value = sp.getBoolean("showstory", true)
         artistSort.value = sp.getString("artsort", "name_asc") ?: "name_asc"
@@ -79,6 +81,7 @@ object Settings {
     fun setShowStory(v: Boolean) { showStory.value = v; sp.edit().putBoolean("showstory", v).commit() }
     fun setStoryPart(k: String, show: Boolean) { val n = if (show) storyHidden.value - k else storyHidden.value + k; storyHidden.value = n; sp.edit().putString("storyhide", n.joinToString(",")).commit() }
     fun setLyricsOffset(v: Int) { lyricsOffsetMs.value = v.coerceIn(-1000, 1000); sp.edit().putInt("lyroff", v.coerceIn(-1000, 1000)).commit() }
+    fun setTrackListening(v: Boolean) { trackListening.value = v; sp.edit().putBoolean("tracklisten", v).commit() }
     fun setOnlineLookups(v: Boolean) { onlineLookups.value = v; sp.edit().putBoolean("online", v).commit() }
     fun setLanguage(v: String) { language.value = v; Lang.code = v; sp.edit().putString("lang", v).commit() }
     fun setFont(v: String) { font.value = v; sp.edit().putString("font", v).commit() }
@@ -163,7 +166,7 @@ object Library {
         for (k in s) a.put(k)
         writeAtomic(name, a.toString())
     }
-    fun setLiked(key: String, yes: Boolean) { liked.update { if (yes) it + key else it - key }; val s = liked.value; Thread { saveSet("liked.json", s) }.start() }
+    fun setLiked(key: String, yes: Boolean) { runCatching { ListenLog.action(if (yes) "like" else "unlike", key) }; liked.update { if (yes) it + key else it - key }; val s = liked.value; Thread { saveSet("liked.json", s) }.start() }
     /** Playlists. Items carry the Telegram chat and message ids (and title/artist), so a playlist can later be shared as a file and rebuilt on another device. */
     val playlists = MutableStateFlow<List<Playlist>>(emptyList())
     private fun savePlaylists(l: List<Playlist>) {

@@ -8,6 +8,7 @@ class TgApp : Application() {
         Settings.init(this)
         Library.init(this)
         Online.init(this)
+        runCatching { ListenLog.init(this) }
         Export.init(this)
         Tdl.start(this)
     }
