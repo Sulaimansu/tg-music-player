@@ -179,35 +179,44 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Restores the last queue, paused, so the next launch lands where the user left off. Runs once per controller connection. */
+    /** Restores the last queue, paused, so the next launch lands where the user left off. Runs once per controller connection.
+     *  Everything heavy (file read, JSON parse, MediaItem building) runs off the main thread: a big or corrupt
+     *  queue.json must never block startup. Any failure just skips the restore. */
     private var queueRestored = false
     private fun restoreQueue(p: androidx.media3.common.Player) {
         if (queueRestored || p.mediaItemCount > 0) return
         queueRestored = true
-        val s = QueueStore.load() ?: return
-        viewModelScope.launch(kotlinx.coroutines.Dispatchers.Main) {
-            runCatching {
-                val items = s.items.map { e ->
+        viewModelScope.launch {
+            val s = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching { QueueStore.load() }.getOrNull()
+            } ?: return@launch
+            val items = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                s.items.map { e ->
                     val t = Track(e.chatId, e.messageId, e.title, e.artist, e.durationSec, e.mime, e.date, e.chatTitle, 0, e.size, e.coverFileId, e.album)
                     mediaItemOf(t)
                 }
+            }
+            runCatching {
                 p.shuffleModeEnabled = s.shuffle
                 p.repeatMode = s.repeat
-                p.setMediaItems(items, s.index, s.positionMs)
+                p.setMediaItems(items, s.index.coerceIn(0, items.size - 1), s.positionMs.coerceAtLeast(0L))
                 p.prepare() // ready but not playing
                 prefillArtwork()
             }
         }
     }
 
-    /** Snapshots the current queue into QueueStore (debounced); call from any queue/track/position change. */
+    /** Snapshots the current queue into QueueStore (debounced); call from any queue/track/position change.
+     *  Runs on the main thread (player access), so it must stay cheap: the library lookup is a hash map, not a
+     *  per-item linear scan - with a big queue and library the old scan was millions of comparisons per call. */
     private fun saveQueue() {
         val p = controller ?: return
-        if (p.mediaItemCount == 0) return
-        val lib = Library.tracks.value
-        val items = (0 until p.mediaItemCount).map { i ->
+        val n = p.mediaItemCount
+        if (n == 0) return
+        val byKey = Library.tracks.value.associateBy { it.key }
+        val items = (0 until n).map { i ->
             val it = p.getMediaItemAt(i)
-            val t = lib.firstOrNull { x -> x.key == it.mediaId }
+            val t = byKey[it.mediaId]
             if (t != null) QueueStore.Entry(t.chatId, t.messageId, t.title, t.artist, t.durationSec, t.mime, t.date, t.chatTitle, t.size, t.coverFileId, t.album)
             else QueueStore.Entry(0, 0, it.mediaMetadata.title?.toString().orEmpty(), it.mediaMetadata.artist?.toString().orEmpty(), 0, "", 0, it.mediaMetadata.albumTitle?.toString().orEmpty(), 0, 0, "")
         }
@@ -240,12 +249,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private var plMs = 0L
     private var plCounted = false
     private var lastQueueSave = 0L
+    private var wasPlaying = false
 
     private fun refreshNowPlaying() {
         val p = controller ?: return
-        // keep the stored position fresh without writing constantly: every ~5 s while playing, and right away when paused
+        // keep the stored position fresh without writing constantly: every ~5 s while playing, and once as playback
+        // pauses. Never save on every tick while paused - nothing changes while paused, and with a big queue the
+        // repeated full-queue snapshot pinned the main thread (the v0.6.6 ANR).
         val nowMs = System.currentTimeMillis()
-        if (p.mediaItemCount > 0 && (!p.isPlaying || nowMs - lastQueueSave > 5000)) { lastQueueSave = nowMs; saveQueue() }
+        if (p.mediaItemCount > 0) {
+            val playing = p.isPlaying
+            if (playing && nowMs - lastQueueSave > 5000) { lastQueueSave = nowMs; saveQueue() }
+            else if (!playing && wasPlaying) { lastQueueSave = nowMs; saveQueue() }
+            wasPlaying = playing
+        } else wasPlaying = false
         run {
             val k = p.currentMediaItem?.mediaId.orEmpty()
             if (k != plKey) {
