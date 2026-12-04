@@ -161,6 +161,9 @@ private fun fontFor(kind: String, file: String): FontFamily = when (kind) {
 
 // ---------- movable widget frame ----------
 
+private const val MIN_W = 0.25f
+private const val MIN_H = 0.10f
+
 @Composable
 private fun Movable(
     xIn: Float, yIn: Float, wIn: Float, hIn: Float, cw: Float, ch: Float,
@@ -172,7 +175,12 @@ private fun Movable(
     var y by remember { mutableStateOf(yIn) }
     var w by remember { mutableStateOf(wIn) }
     var h by remember { mutableStateOf(hIn) }
-    LaunchedEffect(xIn, yIn, wIn, hIn) { x = xIn; y = yIn; w = wIn; h = hIn }
+    // one clamp for everything: size within [min, 1], position within [0, 1 - size], in the same fractions used for drawing
+    fun fix() {
+        w = w.coerceIn(MIN_W, 1f); h = h.coerceIn(MIN_H, 1f)
+        x = x.coerceIn(0f, 1f - w); y = y.coerceIn(0f, 1f - h)
+    }
+    LaunchedEffect(xIn, yIn, wIn, hIn) { x = xIn; y = yIn; w = wIn; h = hIn; fix() }
     val cwS by rememberUpdatedState(cw)
     val chS by rememberUpdatedState(ch)
     val commit by rememberUpdatedState(onCommit)
@@ -182,8 +190,7 @@ private fun Movable(
     val drag = if (editing) Modifier.pointerInput(Unit) {
         detectDragGestures(onDragStart = { sel() }, onDragEnd = { commit(x, y, w, h) }) { c, a ->
             c.consume()
-            x = (x + a.x / cwS).coerceIn(0f, (1f - w).coerceAtLeast(0f))
-            y = (y + a.y / chS).coerceIn(0f, (1f - h).coerceAtLeast(0f))
+            x += a.x / cwS; y += a.y / chS; fix()
         }
     } else Modifier
     Box(
@@ -194,12 +201,13 @@ private fun Movable(
         content()
         if (editing) {
             Box(
-                Modifier.align(Alignment { sz, sp, _ -> IntOffset(sp.width - sz.width, sp.height - sz.height) }).size(30.dp).background(MaterialTheme.colorScheme.primary, CircleShape)
+                Modifier.align(Alignment { sz, sp, _ -> IntOffset(sp.width - sz.width, sp.height - sz.height) }).size(26.dp).background(MaterialTheme.colorScheme.primary, CircleShape)
                     .pointerInput(Unit) {
                         detectDragGestures(onDragStart = { sel() }, onDragEnd = { commit(x, y, w, h) }) { c, a ->
                             c.consume()
-                            w = (w + a.x / cwS).coerceIn(0.12f, (1f - x).coerceAtLeast(0.12f))
-                            h = (h + a.y / chS).coerceIn(0.05f, (1f - y).coerceAtLeast(0.05f))
+                            // resize keeps the top-left corner fixed
+                            w = (w + a.x / cwS).coerceIn(MIN_W, 1f - x)
+                            h = (h + a.y / chS).coerceIn(MIN_H, 1f - y)
                         }
                     },
             )
@@ -356,6 +364,18 @@ fun HomeScreen(vm: AppViewModel, np: NowPlaying, active: Boolean, goTab: (Int) -
     val themes by HomeStore.themes.collectAsState()
     val activeId by HomeStore.activeId.collectAsState()
     val th = remember(themes, activeId) { HomeStore.active() }
+    val view = androidx.compose.ui.platform.LocalView.current
+    DisposableEffect(active) {
+        val win = (view.context as? android.app.Activity)?.window
+        val ctl = win?.let { androidx.core.view.WindowCompat.getInsetsController(it, view) }
+        runCatching {
+            if (active) {
+                ctl?.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                ctl?.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+            } else ctl?.show(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+        }
+        onDispose { runCatching { ctl?.show(androidx.core.view.WindowInsetsCompat.Type.systemBars()) } }
+    }
     var edit by remember { mutableStateOf(false) }
     var panel by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
