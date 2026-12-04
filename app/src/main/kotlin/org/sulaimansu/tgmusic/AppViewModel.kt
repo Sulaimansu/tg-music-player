@@ -105,15 +105,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val avatars = LruCache<Int, ImageBitmap>(300)
 
     init {
+        // one time: drop covers saved by older builds from online matching (Telegram's own are fetched again).
+        // Uses its own path: coverDir and the caches are declared further down and do not exist yet while this runs.
+        val appCtx = getApplication<Application>()
         viewModelScope.launch(Dispatchers.IO) {
-            // one time: drop covers saved by older builds from online matching (Telegram's own are fetched again)
-            val m = java.io.File(coverDir, ".clean053")
-            if (!m.exists()) {
-                coverDir.listFiles()?.forEach { f ->
-                    val n = f.name
-                    if (n.endsWith("_ext.jpg") || n.endsWith("_onl.jpg") || (n.startsWith("n_") && (n.endsWith("_x.jpg") || n.endsWith("_o.jpg")))) f.delete()
+            runCatching {
+                val dir = java.io.File(appCtx.filesDir, "covers")
+                val m = java.io.File(dir, ".clean053")
+                if (dir.isDirectory && !m.exists()) {
+                    dir.listFiles()?.forEach { f ->
+                        val n = f.name
+                        if (n.endsWith("_ext.jpg") || n.endsWith("_onl.jpg") || (n.startsWith("n_") && (n.endsWith("_x.jpg") || n.endsWith("_o.jpg")))) f.delete()
+                    }
+                    m.writeText("1")
                 }
-                runCatching { m.writeText("1") }
             }
         }
         connectPlayer()
@@ -341,10 +346,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val cancelJobs = HashMap<String, kotlinx.coroutines.Job>()
 
     private fun onTrackChanged(prev: String, key: String) {
-        watchCover(key)
-        scheduleStreamCancel(prev)
-        prefetchLyrics()
-        cancelJobs.remove(key)?.cancel()
+        runCatching { watchCover(key) }
+        runCatching { scheduleStreamCancel(prev) }
+        runCatching { prefetchLyrics() }
+        runCatching { cancelJobs.remove(key)?.cancel() }
     }
 
     private fun watchCover(key: String) {
@@ -354,13 +359,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         currentCover.value = CoverState(key, cached, null, cached != null)
         // never leave the previous song's picture in the notification
         viewModelScope.launch {
-            val p = controller ?: return@launch
-            val i = p.currentMediaItemIndex
-            if (i in 0 until p.mediaItemCount) {
-                val item = p.getMediaItemAt(i)
-                if (item.mediaId == key && item.mediaMetadata.artworkUri == null) {
-                    val t = Library.tracks.value.firstOrNull { it.key == key }
-                    if (t != null) p.replaceMediaItem(i, withArtwork(item, placeholderArtwork(t)))
+            runCatching {
+                val p = controller ?: return@launch
+                val i = p.currentMediaItemIndex
+                if (i in 0 until p.mediaItemCount) {
+                    val item = p.getMediaItemAt(i)
+                    if (item.mediaId == key && item.mediaMetadata.artworkUri == null) {
+                        val t = Library.tracks.value.firstOrNull { it.key == key }
+                        if (t != null) p.replaceMediaItem(i, withArtwork(item, placeholderArtwork(t)))
+                    }
                 }
             }
         }
@@ -482,6 +489,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         cancelJobs.remove(key)?.cancel()
         cancelJobs[key] = viewModelScope.launch {
             delay(3000)
+            runCatching {
             val p = controller ?: return@launch
             val cur = p.currentMediaItemIndex
             val keep = (cur..cur + 2).filter { it in 0 until p.mediaItemCount }.map { p.getMediaItemAt(it).mediaId }.toSet()
@@ -495,15 +503,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 if (f.local.isDownloadingCompleted || !f.local.isDownloadingActive) return@withContext
                 c.cancelDownloadFile(fileId = t.fileId, onlyIfPending = false)
             }
+            }
         }
     }
 
     // ---- lyrics for the song that is playing and the next one ----
     private fun prefetchLyrics() {
         if (!Settings.onlineLookups.value) return
-        val p = controller ?: return
-        val cur = p.currentMediaItemIndex
-        val keys = (cur..cur + 1).filter { it in 0 until p.mediaItemCount }.map { p.getMediaItemAt(it).mediaId }
+        val keys = runCatching {
+            val p = controller ?: return
+            val cur = p.currentMediaItemIndex
+            (cur..cur + 1).filter { it in 0 until p.mediaItemCount }.map { p.getMediaItemAt(it).mediaId }
+        }.getOrNull() ?: return
         viewModelScope.launch(Dispatchers.IO) {
             for (k in keys) {
                 val t = Library.tracks.value.firstOrNull { it.key == k } ?: continue
