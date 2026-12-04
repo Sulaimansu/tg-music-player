@@ -165,7 +165,7 @@ private const val MIN_W = 0.25f
 private const val MIN_H = 0.10f
 
 @Composable
-private fun Movable(
+internal fun Movable(
     xIn: Float, yIn: Float, wIn: Float, hIn: Float, cw: Float, ch: Float,
     editing: Boolean, selected: Boolean, onSelect: () -> Unit,
     onCommit: (Float, Float, Float, Float) -> Unit, content: @Composable () -> Unit,
