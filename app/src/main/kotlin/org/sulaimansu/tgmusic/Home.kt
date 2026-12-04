@@ -193,11 +193,17 @@ internal fun Movable(
             x += a.x / cwS; y += a.y / chS; fix()
         }
     } else Modifier
+    // The root is forced LTR so TopStart is the physical left edge: x * width is then measured from the left in every language.
+    // (In RTL the default TopStart is the right edge, which shifted the widget by (1 - w) * width and let it leave the screen.)
+    val realDir = androidx.compose.ui.platform.LocalLayoutDirection.current
+    androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Ltr) {
+    Box(Modifier.fillMaxSize()) {
     Box(
         Modifier.absoluteOffset { IntOffset((x * cw).roundToInt(), (y * ch).roundToInt()) }
             .size(with(d) { (w * cw).toDp() }, with(d) { (h * ch).toDp() })
             .then(frame).then(drag),
     ) {
+        androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalLayoutDirection provides realDir) {
         content()
         if (editing) {
             Box(
@@ -212,6 +218,9 @@ internal fun Movable(
                     },
             )
         }
+        }
+    }
+    }
     }
 }
 
@@ -428,6 +437,15 @@ fun HomeScreen(vm: AppViewModel, np: NowPlaying, active: Boolean, goTab: (Int) -
                         listOf("player" to "Player", "lyrics" to "Lyrics", "clock" to "Clock", "bg" to "Background", "themes" to "Themes").forEach { (k, v) ->
                             FilterChip(selected = tab == k, onClick = { tab = k; if (k == "player" || k == "lyrics" || k == "clock") sel = k }, label = { Text(tr(v)) })
                         }
+                    }
+                    Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        val prefix = when (tab) { "player" -> "p"; "lyrics" -> "l"; "clock" -> "c"; else -> "" }
+                        if (prefix.isNotEmpty()) androidx.compose.material3.TextButton(onClick = {
+                            HomeStore.update { o -> listOf("x", "y", "w", "h").forEach { o.remove(prefix + it) } }
+                        }) { Text(tr("Reset position and size")) }
+                        androidx.compose.material3.TextButton(onClick = {
+                            HomeStore.update { o -> listOf("p", "l", "c").forEach { p -> listOf("x", "y", "w", "h").forEach { o.remove(p + it) } } }
+                        }) { Text(tr("Reset layout")) }
                     }
                     Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp)) {
                         when (tab) {
