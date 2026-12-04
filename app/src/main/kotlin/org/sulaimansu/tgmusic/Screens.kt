@@ -120,7 +120,7 @@ fun MainScaffold(vm: AppViewModel) {
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Row(Modifier.padding(horizontal = 8.dp, vertical = 8.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
-                            listOf(Triple(0, Ic.Library, "Library"), Triple(1, Ic.People, "Sources"), Triple(2, Ic.Settings, "Settings")).forEach { (i, icon, label) ->
+                            listOf(Triple(0, Ic.Play, "Home"), Triple(1, Ic.Library, "Library"), Triple(2, Ic.People, "Sources"), Triple(3, Ic.Settings, "Settings")).forEach { (i, icon, label) ->
                                 val on = tab == i
                                 val bg by androidx.compose.animation.animateColorAsState(
                                     if (on) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
@@ -128,7 +128,7 @@ fun MainScaffold(vm: AppViewModel) {
                                 )
                                 Column(
                                     Modifier.weight(1f).clip(RoundedCornerShape(24.dp)).background(bg)
-                                        .clickable { if (bot != null) vm.closeBot(); storage = false; if (i == 0) libReset++; tab = i }.padding(vertical = 8.dp),
+                                        .clickable { if (bot != null) vm.closeBot(); storage = false; if (i == 1) libReset++; tab = i }.padding(vertical = 8.dp),
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                 ) {
                                     Icon(icon, null, tint = if (on) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant)
@@ -155,8 +155,9 @@ fun MainScaffold(vm: AppViewModel) {
                     label = "tabs",
                 ) { t ->
                     when (t) {
-                        0 -> LibraryScreen(vm, { tab = 1 }, { story = true }, libReset)
-                        1 -> SourcesScreen(vm)
+                        0 -> HomeScreen(vm, np, tab == 0 && !full) { full = true }
+                        1 -> LibraryScreen(vm, { tab = 2 }, { story = true }, libReset)
+                        2 -> SourcesScreen(vm)
                         else -> SettingsScreen(vm) { storage = true }
                     }
                 }

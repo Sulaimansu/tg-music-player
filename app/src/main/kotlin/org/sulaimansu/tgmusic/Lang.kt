@@ -61,7 +61,7 @@ private val ar: Map<String, String> = mapOf(
     "No hidden songs" to "لا توجد أغانٍ مخفية", "Show" to "إظهار",
     "Sync on start" to "المزامنة عند التشغيل",
     "Check the chosen sources for new tracks when the app opens" to "فحص المصادر المختارة بحثاً عن أغانٍ جديدة عند فتح التطبيق",
-    "Sync now" to "زامن الآن", "Rebuild index" to "إعادة بناء الفهرس", "Clear index" to "مسح الفهرس", "Erase listening history" to "مسح سجل الاستماع", "Remember what I listen to" to "تذكّر ما أسمعه", "Keeps a private listening history on this phone for a future summary. It never leaves the phone." to "يحفظ سجل استماع خاص على هذا الهاتف لملخص قادم. لا يغادر الهاتف أبداً.", "Clear lyrics" to "مسح الكلمات المحفوظة", "Retry" to "إعادة المحاولة", "No connection, lyrics not saved yet." to "ما في اتصال، الكلمات لسا ما انحفظت.",
+    "Sync now" to "زامن الآن", "Rebuild index" to "إعادة بناء الفهرس", "Clear index" to "مسح الفهرس", "Erase listening history" to "مسح سجل الاستماع", "Remember what I listen to" to "تذكّر ما أسمعه", "Keeps a private listening history on this phone for a future summary. It never leaves the phone." to "يحفظ سجل استماع خاص على هذا الهاتف لملخص قادم. لا يغادر الهاتف أبداً.", "Home" to "الرئيسية", "Edit" to "تعديل", "Done" to "تم", "Nothing playing" to "لا شيء قيد التشغيل", "Player" to "المشغل", "Lyrics" to "الكلمات", "Clock" to "الساعة", "Background" to "الخلفية", "Themes" to "الثيمات", "Clear lyrics" to "مسح الكلمات المحفوظة", "Retry" to "إعادة المحاولة", "No connection, lyrics not saved yet." to "ما في اتصال، الكلمات لسا ما انحفظت.",
     "Offline" to "بدون إنترنت", "Offline mode" to "وضع عدم الاتصال",
     "Only show tracks stored on this device" to "عرض الأغاني المخزنة على هذا الجهاز فقط",
     "Download on Wi-Fi only" to "التحميل عبر Wi-Fi فقط",
