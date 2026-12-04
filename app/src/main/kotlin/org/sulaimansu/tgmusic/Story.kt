@@ -261,13 +261,15 @@ private fun fmtMs(ms: Long): String { val s = (ms / 1000).coerceAtLeast(0); retu
 
 /** Bars driven by the real audio spectrum (decoded PCM, no microphone). Falls back to a gentle animation when no audio data arrives. Played bars are bright, so it doubles as the progress line. */
 @Composable
-private fun Visualizer(np: NowPlaying, pos: Long, accent: Color, modifier: Modifier) {
+internal fun Visualizer(np: NowPlaying, pos: Long, accent: Color, modifier: Modifier) {
     val n = 44
     val vals = remember { FloatArray(n) }
     var tick by remember { mutableStateOf(0L) }
     LaunchedEffect(np.isPlaying) {
         var last = 0L
         while (true) {
+            // settled-frame skip: paused and every bar at rest means a static frame, so wake only occasionally and skip the redraw
+            if (!np.isPlaying && vals.all { it < 0.002f }) { delay(400); last = 0; continue }
             val now = androidx.compose.runtime.withFrameNanos { it }
             val dt = if (last == 0L) 0.016f else ((now - last) / 1e9f).coerceAtMost(0.05f)
             last = now
@@ -348,7 +350,7 @@ private class Pt(val x: Float, val y: Float, val sp: Float, val sz: Float, val p
 
 /** Background particles. Positions are a pure function of time, so they stay smooth and cost almost nothing. */
 @Composable
-private fun Particles(style: String, modifier: Modifier) {
+internal fun Particles(style: String, modifier: Modifier) {
     val pts = remember(style) {
         val r = java.util.Random(7)
         List(if (style == "snow") 60 else 42) { Pt(r.nextFloat(), r.nextFloat(), 0.4f + r.nextFloat(), 0.4f + r.nextFloat(), r.nextFloat() * 6.28f, 0.5f + r.nextFloat()) }
@@ -359,7 +361,8 @@ private fun Particles(style: String, modifier: Modifier) {
         var last = 0L
         var e = 0f
         while (true) {
-            val now = androidx.compose.runtime.withFrameNanos { it }
+            // settled-frame skip: no live music and no pulse left, so the drift runs at ~30 fps instead of full refresh
+            val now = if (!Spectrum.live && e < 0.002f) { delay(33); System.nanoTime() } else androidx.compose.runtime.withFrameNanos { it }
             val dt = if (last == 0L) 0.016f else ((now - last) / 1e9f).coerceAtMost(0.05f)
             last = now
             // they follow the music: faster and a little bigger with energy, and a quick jump on each beat

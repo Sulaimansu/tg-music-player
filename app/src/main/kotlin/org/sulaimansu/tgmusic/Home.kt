@@ -426,6 +426,8 @@ fun HomeScreen(vm: AppViewModel, np: NowPlaying, active: Boolean, goTab: (Int) -
         val chh = with(d) { maxHeight.toPx() }
         HomeBackground(th, active && !edit.let { false })
         Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = th.f("dim", 0.3f))))
+        val particles = th.s("hParticles", "off")
+        if (particles != "off") Particles(particles, Modifier.fillMaxSize())
         if (edit && panel) Box(Modifier.fillMaxSize().clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) { panel = false })
         if (th.b("clockOn", false)) {
             Movable(th.f("cx", 0.06f), th.f("cy", 0.08f), th.f("cw", 0.6f), th.f("ch", 0.14f), cw, chh, edit, sel == "clock", { sel = "clock"; tab = "clock"; panel = false },
@@ -438,6 +440,10 @@ fun HomeScreen(vm: AppViewModel, np: NowPlaying, active: Boolean, goTab: (Int) -
         Movable(th.f("px", 0.05f), th.f("py", 0.60f), th.f("pw", 0.90f), th.f("ph", 0.17f), cw, chh, edit, sel == "player", { sel = "player"; tab = "player"; panel = false },
             { x, y, w, h -> HomeStore.update { it.put("px", x.toDouble()).put("py", y.toDouble()).put("pw", w.toDouble()).put("ph", h.toDouble()) } }) {
             PlayerWidget(vm, np, th) { if (!edit) openFull() }
+        }
+        if (th.b("visOn", false)) {
+            Movable(th.f("vx", 0.05f), th.f("vy", 0.84f), th.f("vw", 0.90f), th.f("vh", 0.10f), cw, chh, edit, sel == "vis", { sel = "vis"; tab = "vis"; panel = false },
+                { x, y, w, h -> HomeStore.update { it.put("vx", x.toDouble()).put("vy", y.toDouble()).put("vw", w.toDouble()).put("vh", h.toDouble()) } }) { VisWidget(vm, np) }
         }
         Row(Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             if (edit && !panel) Surface(shape = RoundedCornerShape(20.dp), color = Color.Black.copy(alpha = 0.45f), modifier = Modifier.clickable { panel = true }) {
@@ -464,17 +470,17 @@ fun HomeScreen(vm: AppViewModel, np: NowPlaying, active: Boolean, goTab: (Int) -
             ) {
                 Column(Modifier.padding(top = 8.dp)) {
                     Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf("player" to "Player", "lyrics" to "Lyrics", "clock" to "Clock", "bg" to "Background", "themes" to "Themes").forEach { (k, v) ->
-                            FilterChip(selected = tab == k, onClick = { tab = k; if (k == "player" || k == "lyrics" || k == "clock") sel = k }, label = { Text(tr(v)) })
+                        listOf("player" to "Player", "lyrics" to "Lyrics", "clock" to "Clock", "vis" to "Visualizer", "bg" to "Background", "themes" to "Themes").forEach { (k, v) ->
+                            FilterChip(selected = tab == k, onClick = { tab = k; if (k == "player" || k == "lyrics" || k == "clock" || k == "vis") sel = k }, label = { Text(tr(v)) })
                         }
                     }
                     Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        val prefix = when (tab) { "player" -> "p"; "lyrics" -> "l"; "clock" -> "c"; else -> "" }
+                        val prefix = when (tab) { "player" -> "p"; "lyrics" -> "l"; "clock" -> "c"; "vis" -> "v"; else -> "" }
                         if (prefix.isNotEmpty()) androidx.compose.material3.TextButton(onClick = {
                             HomeStore.update { o -> listOf("x", "y", "w", "h").forEach { o.remove(prefix + it) } }
                         }) { Text(tr("Reset position and size")) }
                         androidx.compose.material3.TextButton(onClick = {
-                            HomeStore.update { o -> listOf("p", "l", "c").forEach { p -> listOf("x", "y", "w", "h").forEach { o.remove(p + it) } } }
+                            HomeStore.update { o -> listOf("p", "l", "c", "v").forEach { p -> listOf("x", "y", "w", "h").forEach { o.remove(p + it) } } }
                         }) { Text(tr("Reset layout")) }
                     }
                     Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp)) {
@@ -482,6 +488,7 @@ fun HomeScreen(vm: AppViewModel, np: NowPlaying, active: Boolean, goTab: (Int) -
                             "player" -> PlayerOptions(th)
                             "lyrics" -> LyricsOptions(th)
                             "clock" -> ClockOptions(th)
+                            "vis" -> VisOptions(th)
                             "bg" -> BackgroundOptions(th)
                             else -> ThemeOptions(th)
                         }
@@ -585,6 +592,19 @@ private fun ClockOptions(th: HT) {
 }
 
 @Composable
+private fun VisWidget(vm: AppViewModel, np: NowPlaying) {
+    val pos by produceState(0L, np.key) { while (true) { value = vm.position(); delay(120) } }
+    Visualizer(np, pos, Color.White, Modifier.fillMaxSize())
+}
+
+@Composable
+private fun VisOptions(th: HT) {
+    Sw("Show visualizer", th.b("visOn", false)) { v -> HomeStore.update { it.put("visOn", v) } }
+    Text(tr("Bars follow the music; the bright part is the progress. It sleeps when the music is paused."), style = MaterialTheme.typography.bodySmall)
+    Text(tr("Drag the player to move it and the corner dot to resize."), style = MaterialTheme.typography.bodySmall)
+}
+
+@Composable
 private fun BackgroundOptions(th: HT) {
     val ctx = LocalContext.current
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -606,6 +626,7 @@ private fun BackgroundOptions(th: HT) {
         TextButton(onClick = { HomeStore.update { it.put("bgType", "none") } }) { Text(tr("No background")) }
     }
     Sl("Dim", th.f("dim", 0.3f), 0f..0.85f) { v -> HomeStore.update { it.put("dim", v.toDouble()) } }
+    Opt("Particles", listOf("off" to "Off", "embers" to "Embers", "ash" to "Ash", "snow" to "Snow", "fireflies" to "Fireflies", "bubbles" to "Bubbles"), th.s("hParticles", "off")) { HomeStore.update { o -> o.put("hParticles", it) } }
     if (th.s("bgType", "none") == "video") Text(tr("A video background uses battery. It is muted, loops, and pauses when you leave the app."), style = MaterialTheme.typography.bodySmall)
 }
 
