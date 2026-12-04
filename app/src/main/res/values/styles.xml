@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.TgMusic" parent="android:Theme.Material.NoActionBar" />
+    <style name="Theme.TgMusic" parent="android:Theme.Material.NoActionBar">
+        <!-- draw into the display cutout area, otherwise the system letterboxes the top when the status bar is hidden (Home fullscreen) -->
+        <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
+    </style>
 </resources>

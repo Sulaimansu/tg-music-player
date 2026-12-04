@@ -47,6 +47,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -58,10 +62,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.keepScreenOn
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.geometry.Offset
@@ -87,6 +94,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
+import kotlin.math.abs
+import kotlin.math.min
 import kotlin.math.roundToInt
 
 // ---------- background ----------
@@ -326,16 +335,36 @@ private fun LyricsWidget(vm: AppViewModel, np: NowPlaying, th: HT) {
         cur = 0
     }
     if (lines.isEmpty()) return
+    // Smooth line transition: the window position animates as a float, so on a line change the lines slide
+    // vertically and crossfade (alpha + scale follow the distance to the animated current line).
+    // A seek that jumps more than 2 lines snaps instead of cascading through every line.
+    var prev by remember { mutableStateOf(cur) }
+    val far = abs(cur - prev) > 2
+    prev = cur
+    val anim by animateFloatAsState(cur.toFloat(), if (far) snap() else tween(300, easing = FastOutSlowInEasing), label = "lyrics")
+    val d = LocalDensity.current
+    val slotH = with(d) { (size * 1.35f).sp.toPx() }
     val n = th.i("lLines", 3)
-    val from = if (n >= 3) (cur - 1).coerceAtLeast(0) else cur
-    val to = if (n >= 3) (cur + 1).coerceAtMost(lines.lastIndex) else cur
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center) {
-        for (i in from..to) {
+    val span = if (n >= 3) 1f else 0.6f
+    val lo = kotlin.math.max(0, kotlin.math.floor(anim - span - 1).toInt())
+    val hi = kotlin.math.min(lines.lastIndex, kotlin.math.ceil(anim + span + 1).toInt())
+    Box(Modifier.fillMaxSize().clipToBounds()) {
+        for (i in lo..hi) {
+            val dist = abs(i - anim)
+            if (dist > span + 0.5f) continue
+            val vis = min(dist, 1f)
             Text(
-                lines[i], Modifier.fillMaxWidth(), textAlign = align, maxLines = 3, overflow = TextOverflow.Ellipsis,
-                style = TextStyle(fontFamily = fam, fontSize = (if (i == cur) size.toFloat() else size * 0.78f).sp, shadow = shadow,
-                    fontWeight = if (i == cur) FontWeight.Bold else FontWeight.Normal, textDirection = androidx.compose.ui.text.style.TextDirection.Content),
-                color = color.copy(alpha = if (i == cur) 1f else 0.55f),
+                lines[i],
+                Modifier.align(Alignment.Center).fillMaxWidth().graphicsLayer {
+                    translationY = (i - anim) * slotH
+                    val s = 1f - 0.22f * vis
+                    scaleX = s; scaleY = s
+                    alpha = (1f - 0.5f * vis) * (1f - (dist - span).coerceIn(0f, 0.5f) * 2f)
+                },
+                textAlign = align, maxLines = 3, overflow = TextOverflow.Ellipsis,
+                style = TextStyle(fontFamily = fam, fontSize = size.toFloat().sp, shadow = shadow,
+                    fontWeight = if (dist < 0.5f) FontWeight.Bold else FontWeight.Normal, textDirection = androidx.compose.ui.text.style.TextDirection.Content),
+                color = color,
             )
         }
     }
@@ -390,7 +419,8 @@ fun HomeScreen(vm: AppViewModel, np: NowPlaying, active: Boolean, goTab: (Int) -
     var menu by remember { mutableStateOf(false) }
     var sel by remember { mutableStateOf("player") }
     var tab by remember { mutableStateOf("player") }
-    BoxWithConstraints(Modifier.fillMaxSize().background(Color(0xFF101014))) {
+    // keep the screen on while Home is visible; released automatically when Home leaves composition or the app backgrounds
+    BoxWithConstraints(Modifier.fillMaxSize().background(Color(0xFF101014)).keepScreenOn(active)) {
         val d = LocalDensity.current
         val cw = with(d) { maxWidth.toPx() }
         val chh = with(d) { maxHeight.toPx() }
