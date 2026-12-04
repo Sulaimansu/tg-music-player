@@ -10,7 +10,7 @@ import android.media.MediaMuxer
 import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
-import androidx.compose.ui.graphics.GraphicsLayer
+import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.asAndroidBitmap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -153,7 +153,7 @@ object VideoExport {
         val start = System.nanoTime()
         var frame = 0
         while (frame < totalFrames) {
-            val bmp = withContext(Dispatchers.Main) {
+        val bmp = withContext(Dispatchers.Main) {
                 runCatching { layer.toImageBitmap().asAndroidBitmap() }.getOrNull()
             }
             if (bmp != null) {
