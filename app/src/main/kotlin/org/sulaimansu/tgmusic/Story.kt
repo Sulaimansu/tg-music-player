@@ -104,6 +104,9 @@ fun StoryScreen(vm: AppViewModel, np: NowPlaying, onClose: () -> Unit) {
         scope.launch {
             val uri = VideoExport.export(appCtx, cardLayer, seconds) { exportProgress = it }
             exporting = false
+            if (uri == null) {
+                android.widget.Toast.makeText(appCtx, tr("Export failed") + ": " + (VideoExport.lastError ?: "unknown"), android.widget.Toast.LENGTH_LONG).show()
+            }
             if (uri != null) {
                 runCatching {
                     val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {

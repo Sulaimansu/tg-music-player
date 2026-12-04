@@ -30,6 +30,9 @@ object VideoExport {
     private const val AUDIO_BITRATE = 128_000
 
     @Volatile var running = false
+    /** Why the last export failed (stage + exception), shown to the user; null when it worked. */
+    @Volatile var lastError: String? = null
+    @Volatile private var stage = "start"
 
     /** PCM tap installed while recording; Spectrum.pcmRecorder receives 16-bit PCM chunks with Spectrum.pcmRate/pcmChannels set. */
     class Result(val uri: Uri, val shared: Boolean)
@@ -41,15 +44,21 @@ object VideoExport {
     suspend fun export(ctx: Context, layer: GraphicsLayer, seconds: Int, onProgress: (Float) -> Unit): Uri? {
         if (running) return null
         running = true
+        lastError = null
+        stage = "start"
         val pcm = java.io.ByteArrayOutputStream()
         Spectrum.pcmRecorder = { b -> synchronized(pcm) { pcm.write(b, 0, b.size) } }
         try {
             val tmp = File(ctx.cacheDir, "story_export.mp4")
             if (tmp.exists()) tmp.delete()
             encode(layer, seconds, tmp, pcm, onProgress)
-            if (tmp.length() == 0L) return null
-            return saveToGallery(ctx, tmp, seconds)
-        } catch (e: Exception) {
+            if (tmp.length() == 0L) { lastError = "$stage: empty file"; return null }
+            stage = "save"
+            val u = saveToGallery(ctx, tmp, seconds)
+            if (u == null) lastError = "save: gallery refused the file"
+            return u
+        } catch (e: Throwable) {
+            lastError = "$stage: ${e.javaClass.simpleName}: ${e.message}"
             return null
         } finally {
             Spectrum.pcmRecorder = null
@@ -58,6 +67,9 @@ object VideoExport {
     }
 
     private suspend fun encode(layer: GraphicsLayer, seconds: Int, out: File, pcm: java.io.ByteArrayOutputStream, onProgress: (Float) -> Unit) = withContext(Dispatchers.Default) {
+        val cleanups = mutableListOf<() -> Unit>()
+        try {
+        stage = "video encoder setup"
         val vf = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, W, H).apply {
             setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
             setInteger(MediaFormat.KEY_BIT_RATE, VIDEO_BITRATE)
@@ -68,6 +80,8 @@ object VideoExport {
         venc.configure(vf, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
         val surface = venc.createInputSurface()
         venc.start()
+        cleanups.add { venc.stop() }; cleanups.add { venc.release() }; cleanups.add { surface.release() }
+        stage = "audio encoder setup"
 
         val rate = if (Spectrum.pcmRate > 0) Spectrum.pcmRate else 44100
         val channels = if (Spectrum.pcmChannels > 0) Spectrum.pcmChannels else 2
@@ -78,6 +92,7 @@ object VideoExport {
         val aenc = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC)
         aenc.configure(af, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
         aenc.start()
+        cleanups.add { aenc.stop() }; cleanups.add { aenc.release() }
 
         var muxer: MediaMuxer? = null
         var vTrack = -1
@@ -94,13 +109,14 @@ object VideoExport {
                 aTrack = m.addTrack(aFmt!!)
                 m.start()
                 muxer = m
+                cleanups.add { m.release() }
             }
         }
 
-        fun drainVideo() {
+        fun drainVideo(timeoutUs: Long = 0): Boolean {
             while (true) {
-                val i = venc.dequeueOutputBuffer(info, 0)
-                if (i == MediaCodec.INFO_TRY_AGAIN_LATER) return
+                val i = venc.dequeueOutputBuffer(info, timeoutUs)
+                if (i == MediaCodec.INFO_TRY_AGAIN_LATER) return false
                 if (i == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) { vFmt = venc.outputFormat; maybeStartMuxer(); continue }
                 if (i < 0) continue
                 val buf = venc.getOutputBuffer(i)!!
@@ -109,7 +125,7 @@ object VideoExport {
                     muxer!!.writeSampleData(vTrack, buf, info)
                 }
                 venc.releaseOutputBuffer(i, false)
-                if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) return
+                if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) return true
             }
         }
 
@@ -148,6 +164,8 @@ object VideoExport {
         }
 
         // video: capture frames in realtime while the song plays
+        stage = "capturing frames"
+        var okFrames = 0
         val totalFrames = seconds * FPS
         val frameNs = 1_000_000_000L / FPS
         val start = System.nanoTime()
@@ -157,13 +175,17 @@ object VideoExport {
                 runCatching { layer.toImageBitmap().asAndroidBitmap() }.getOrNull()
             }
             if (bmp != null) {
-                val scaled = Bitmap.createScaledBitmap(cropCenter(bmp), W, H, true)
+                // the card bitmap can be hardware-backed; the encoder surface's software canvas cannot draw those
+                val soft = if (bmp.config == Bitmap.Config.HARDWARE) (bmp.copy(Bitmap.Config.ARGB_8888, false) ?: throw IllegalStateException("bitmap copy failed")) else bmp
+                val scaled = Bitmap.createScaledBitmap(cropCenter(soft), W, H, true)
                 val canvas = surface.lockCanvas(null)
                 canvas.drawColor(android.graphics.Color.BLACK)
                 canvas.drawBitmap(scaled, 0f, 0f, null)
                 surface.unlockCanvasAndPost(canvas)
-                if (scaled != bmp) scaled.recycle()
-            }
+                if (scaled != soft) scaled.recycle()
+                if (soft != bmp) soft.recycle()
+                okFrames++
+            } else if (frame == 29 && okFrames == 0) throw IllegalStateException("card capture returned no image")
             drainVideo()
             frame++
             onProgress(frame.toFloat() / totalFrames * 0.8f)
@@ -171,8 +193,14 @@ object VideoExport {
             val wait = target - System.nanoTime()
             if (wait > 0) delay(wait / 1_000_000)
         }
+        stage = "finishing video"
         venc.signalEndOfInputStream()
-        drainVideo()
+        run {
+            val end = System.currentTimeMillis() + 3000
+            while (System.currentTimeMillis() < end) { if (drainVideo(10_000)) break }
+        }
+        if (muxer == null) throw IllegalStateException("muxer never started (video=${vFmt != null}, audio=${aFmt != null})")
+        stage = "encoding audio"
 
         // audio: encode the PCM collected during the same window, timestamps aligned to the video timeline
         val pcmBytes = synchronized(pcm) { pcm.toByteArray() }
@@ -196,7 +224,8 @@ object VideoExport {
         val ei = aenc.dequeueInputBuffer(10_000)
         if (ei >= 0) aenc.queueInputBuffer(ei, 0, 0, pts, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
         var eos = false
-        while (!eos) {
+        val eosEnd = System.currentTimeMillis() + 5000
+        while (!eos && System.currentTimeMillis() < eosEnd) {
             val i = aenc.dequeueOutputBuffer(info, 10_000)
             if (i >= 0) {
                 val buf = aenc.getOutputBuffer(i)!!
@@ -209,10 +238,15 @@ object VideoExport {
         }
         onProgress(1f)
 
+        stage = "closing file"
         runCatching { venc.stop() }; runCatching { venc.release() }
         runCatching { aenc.stop() }; runCatching { aenc.release() }
-        runCatching { muxer?.stop() }; runCatching { muxer?.release() }
-        surface.release()
+        muxer?.stop()
+        runCatching { muxer?.release() }
+        runCatching { surface.release() }
+        } finally {
+            cleanups.reversed().forEach { runCatching { it() } }
+        }
     }
 
     /** Center-crop to the 9:16 target aspect. */
