@@ -81,7 +81,7 @@ class MovableRtlTest {
         dragLeft()
         rule.waitForIdle()
         val after = bounds()
-        assertTrue("LTR drag left: before=$before after=$after", after.left < before.left - 40)
+        assertTrue("LTR drag left: before=$before after=$after", after.left < before.left - 40.dp)
     }
 
     @Test
@@ -91,7 +91,7 @@ class MovableRtlTest {
         dragLeft()
         rule.waitForIdle()
         val after = bounds()
-        assertTrue("RTL drag left: before=$before after=$after", after.left < before.left - 40)
+        assertTrue("RTL drag left: before=$before after=$after", after.left < before.left - 40.dp)
     }
 
     @Test
@@ -101,7 +101,7 @@ class MovableRtlTest {
         dragRight()
         rule.waitForIdle()
         val after = bounds()
-        assertTrue("RTL drag right: before=$before after=$after", after.left > before.left + 40)
+        assertTrue("RTL drag right: before=$before after=$after", after.left > before.left + 40.dp)
     }
 
     @Test
@@ -112,10 +112,10 @@ class MovableRtlTest {
         dragRight()
         rule.waitForIdle()
         val moved = bounds()
-        assertTrue("RTL drag right from left edge: start=$start moved=$moved", moved.left > start.left + 40)
+        assertTrue("RTL drag right from left edge: start=$start moved=$moved", moved.left > start.left + 40.dp)
         dragLeft()
         rule.waitForIdle()
         val back = bounds()
-        assertTrue("RTL drag back left: moved=$moved back=$back", back.left < moved.left - 40)
+        assertTrue("RTL drag back left: moved=$moved back=$back", back.left < moved.left - 40.dp)
     }
 }
