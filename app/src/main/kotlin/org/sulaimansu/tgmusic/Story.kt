@@ -90,17 +90,8 @@ fun StoryScreen(vm: AppViewModel, np: NowPlaying, onClose: () -> Unit) {
     }
     BackHandler { if (panel) panel = false else onClose() }
     val t = remember(np.key, tracks) { tracks.firstOrNull { it.key == np.key } }
-    val bigBmp by produceState<ImageBitmap?>(null, np.key) {
-        val tr = t ?: return@produceState
-        var tries = 0
-        while (tries < 12) {
-            val e = runCatching { vm.embeddedCover(tr) }.getOrNull()
-            if (e != null) { value = e; return@produceState }
-            if (value == null || tries == 3) value = runCatching { vm.bigCover(tr, online = tries >= 3) }.getOrNull() ?: value
-            delay(if (tries < 3) 1500L else 3000L)
-            tries++
-        }
-    }
+    val cc by vm.currentCover.collectAsState()
+    val bigBmp: ImageBitmap? = if (cc.key == np.key) cc.bmp else null
     val bb = bigBmp
     val blurBg = remember(bb) {
         bb?.let {
@@ -183,6 +174,7 @@ fun StoryScreen(vm: AppViewModel, np: NowPlaying, onClose: () -> Unit) {
                     ) {
                         androidx.compose.animation.Crossfade(bb, animationSpec = tween(500), label = "scov") { b ->
                             if (b != null) Image(b, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                            else if (cc.key == np.key && cc.mini != null) Image(cc.mini!!, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, filterQuality = androidx.compose.ui.graphics.FilterQuality.Low)
                             else Icon(Ic.Library, null, Modifier.size(64.dp), tint = Color(0x99FFFFFF))
                         }
                     }
@@ -209,9 +201,11 @@ fun StoryScreen(vm: AppViewModel, np: NowPlaying, onClose: () -> Unit) {
                         }
                     }
                     if ("time" !in hidden) {
-                        Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text(fmtMs(pos), style = MaterialTheme.typography.labelMedium, color = Color(0xB3FFFFFF))
-                            Text(fmtMs(np.durationMs), style = MaterialTheme.typography.labelMedium, color = Color(0xB3FFFFFF))
+                        androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Ltr) {
+                            Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text(fmtMs(pos), style = MaterialTheme.typography.labelMedium, color = Color(0xB3FFFFFF))
+                                Text(fmtMs(np.durationMs), style = MaterialTheme.typography.labelMedium, color = Color(0xB3FFFFFF))
+                            }
                         }
                     }
                     Spacer(Modifier.weight(0.6f))
@@ -376,7 +370,7 @@ private fun Particles(style: String, modifier: Modifier) {
         }
     }
     Canvas(modifier) {
-        val w = size.width; val h = size.height; val d = density * 0.7f * (1f + 0.55f * boost)
+        val w = size.width; val h = size.height; val d = density * 0.5f * (1f + 0.3f * boost)
         for (p in pts) {
             when (style) {
                 "embers" -> {
@@ -384,7 +378,7 @@ private fun Particles(style: String, modifier: Modifier) {
                     val x = p.x + sin(t * p.sw + p.ph) * 0.04f
                     val a = (sin(t * 6f * p.sw + p.ph) * 0.3f + 0.7f) * (if (y < 0.25f) y / 0.25f else 1f)
                     val c = if (p.sz > 0.9f) Color(0xFFFFB347) else Color(0xFFFF6A2B)
-                    drawCircle(c.copy(alpha = a * 0.25f), 7f * d * p.sz, Offset(x * w, y * h))
+                    drawCircle(c.copy(alpha = a * 0.22f), 4f * d * p.sz, Offset(x * w, y * h))
                     drawCircle(c.copy(alpha = a), 2.4f * d * p.sz, Offset(x * w, y * h))
                 }
                 "ash" -> {
@@ -401,7 +395,7 @@ private fun Particles(style: String, modifier: Modifier) {
                     val x = p.x + sin(t * 0.35f * p.sw + p.ph) * 0.08f
                     val y = p.y + cos(t * 0.3f * p.sp + p.ph) * 0.06f
                     val a = (sin(t * 1.6f * p.sw + p.ph) * 0.5f + 0.5f)
-                    drawCircle(Color(0xFFE9F57A).copy(alpha = a * 0.22f), 12f * d * p.sz, Offset(x * w, y * h))
+                    drawCircle(Color(0xFFE9F57A).copy(alpha = a * 0.18f), 6f * d * p.sz, Offset(x * w, y * h))
                     drawCircle(Color(0xFFF4FFB0).copy(alpha = a), 2.2f * d * p.sz, Offset(x * w, y * h))
                 }
                 else -> { // bubbles

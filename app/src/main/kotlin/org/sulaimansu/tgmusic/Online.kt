@@ -122,53 +122,6 @@ object Online {
         return ""
     }
 
-    private fun norm(x: String) = x.lowercase().replace(Regex("""\(.*?\)|\[.*?\]"""), " ").replace(Regex("""[^\p{L}\p{N}]+"""), " ").trim()
-
-    /**
-     * Front cover (500 px) from the Cover Art Archive, only for a strict match: the recording title must equal
-     * the song title and the artist credit must contain the song artist. No artist or no match gives null.
-     */
-    fun lookupCoverArt(title: String, artist: String): ByteArray? {
-        val a = lucene(artist)
-        val nt = norm(title); val na = norm(artist)
-        if (a.isEmpty() || nt.isEmpty() || na.isEmpty()) return null
-        val q = "recording:\"${lucene(title)}\" AND artist:\"$a\""
-        val body = http("https://musicbrainz.org/ws/2/recording?query=${enc(q)}&fmt=json&limit=5", 1100) ?: return null
-        val recs = JSONObject(body).optJSONArray("recordings") ?: return null
-        for (i in 0 until recs.length()) {
-            val r = recs.getJSONObject(i)
-            if (r.optInt("score", 0) < 95) continue
-            if (norm(r.optString("title")) != nt) continue
-            val ac = r.optJSONArray("artist-credit") ?: continue
-            var ok = false
-            for (k in 0 until ac.length()) {
-                val n = norm(ac.getJSONObject(k).optJSONObject("artist")?.optString("name").orEmpty())
-                if (n.isNotEmpty() && (n == na || na.contains(n) || n.contains(na))) ok = true
-            }
-            if (!ok) continue
-            val rels = r.optJSONArray("releases") ?: continue
-            for (j in 0 until minOf(rels.length(), 3)) {
-                val id = rels.getJSONObject(j).optString("id")
-                if (id.isEmpty()) continue
-                bytes("https://coverartarchive.org/release/$id/front-500")?.let { return it }
-            }
-        }
-        return null
-    }
-
-    private fun bytes(url: String): ByteArray? {
-        val c = URL(url).openConnection() as HttpURLConnection
-        try {
-            c.setRequestProperty("User-Agent", ua)
-            c.connectTimeout = 15000
-            c.readTimeout = 20000
-            c.instanceFollowRedirects = true
-            if (c.responseCode !in 200..299) return null
-            return c.inputStream.readBytes()
-        } finally {
-            c.disconnect()
-        }
-    }
 
     private fun lyricsFile(key: String): File {
         val h = MessageDigest.getInstance("SHA-1").digest(key.toByteArray()).joinToString("") { "%02x".format(it) }
@@ -186,25 +139,59 @@ object Online {
         return LyricsResult(o.optString("plainLyrics", ""), synced, o.optBoolean("instrumental", false))
     }
 
-    /** Returns null when LRCLIB has nothing. Cached on the device after the first fetch. */
-    fun lookupLyrics(title: String, artist: String, album: String, durationSec: Int): LyricsResult? {
-        val key = Dedupe.norm(title) + "|" + Dedupe.norm(artist)
+    class LyricsOutcome(val kind: Int, val result: LyricsResult?) {
+        companion object { const val FOUND = 0; const val NONE = 1; const val NO_CONNECTION = 2; const val OFF = 3 }
+    }
+
+    private const val NONE_RETRY_MS = 14L * 24 * 3600 * 1000
+    private val lyricsLock = Any()
+
+    private fun lyricsKey(title: String, artist: String) = Dedupe.norm(title) + "|" + Dedupe.norm(artist)
+    private fun noneFile(key: String) = File(lyricsFile(key).path.removeSuffix(".json") + ".none")
+
+    /** Saved lyrics, or a "no lyrics" answer younger than 14 days. Never touches the network; null when unknown. */
+    fun lyricsCached(title: String, artist: String): LyricsOutcome? {
+        val key = lyricsKey(title, artist)
         val cf = lyricsFile(key)
-        if (cf.exists()) try { return parse(JSONObject(cf.readText())) } catch (_: Exception) {}
+        if (cf.exists()) try { return LyricsOutcome(LyricsOutcome.FOUND, parse(JSONObject(cf.readText()))) } catch (_: Exception) {}
+        val nf = noneFile(key)
+        if (nf.exists() && System.currentTimeMillis() - nf.lastModified() < NONE_RETRY_MS) return LyricsOutcome(LyricsOutcome.NONE, null)
+        return null
+    }
+
+    /** Deletes every saved lyrics file. Only called from the explicit Clear lyrics action. */
+    fun clearLyrics() { File(dir, "lyrics").listFiles()?.forEach { it.delete() } }
+
+    /**
+     * Saved lyrics are kept forever. A real "not found" is remembered for 14 days (force = retry now).
+     * A network failure is never saved and comes back as NO_CONNECTION.
+     */
+    fun lyricsFetch(title: String, artist: String, album: String, durationSec: Int, force: Boolean = false): LyricsOutcome = synchronized(lyricsLock) {
+        if (!force) lyricsCached(title, artist)?.let { return it }
+        val key = lyricsKey(title, artist)
+        var netFail = false
         var url = "https://lrclib.net/api/get?track_name=${enc(title)}&artist_name=${enc(artist)}"
         if (album.isNotBlank()) url += "&album_name=${enc(album)}"
         if (durationSec > 0) url += "&duration=$durationSec"
-        var obj: JSONObject? = try { http(url, 400)?.let { JSONObject(it) } } catch (_: Exception) { null }
+        var obj: JSONObject? = try { http(url, 400)?.let { JSONObject(it) } } catch (_: Exception) { netFail = true; null }
         if (obj == null) {
-            val arr = try { http("https://lrclib.net/api/search?track_name=${enc(title)}&artist_name=${enc(artist)}", 400)?.let { JSONArray(it) } } catch (_: Exception) { null }
+            val arr = try { http("https://lrclib.net/api/search?track_name=${enc(title)}&artist_name=${enc(artist)}", 400)?.let { JSONArray(it) } } catch (_: Exception) { netFail = true; null }
             if (arr != null) for (i in 0 until arr.length()) {
                 val o = arr.getJSONObject(i)
                 val d = o.optDouble("duration", 0.0)
                 if (durationSec == 0 || d == 0.0 || kotlin.math.abs(d - durationSec) <= 5) { obj = o; break }
             }
         }
-        val o = obj ?: return null
-        cf.writeText(o.toString())
-        return parse(o)
+        val o = obj
+        if (o == null) {
+            if (netFail) return LyricsOutcome(LyricsOutcome.NO_CONNECTION, null)
+            runCatching { noneFile(key).writeText(System.currentTimeMillis().toString()) }
+            return LyricsOutcome(LyricsOutcome.NONE, null)
+        }
+        val cf = lyricsFile(key)
+        val tmp = File(cf.path + ".tmp")
+        runCatching { tmp.writeText(o.toString()); if (!tmp.renameTo(cf)) cf.writeText(o.toString()) }
+        runCatching { noneFile(key).delete() }
+        return LyricsOutcome(LyricsOutcome.FOUND, parse(o))
     }
 }

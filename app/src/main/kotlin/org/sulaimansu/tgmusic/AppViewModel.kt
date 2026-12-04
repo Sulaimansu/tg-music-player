@@ -104,6 +104,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val avatars = LruCache<Int, ImageBitmap>(300)
 
     init {
+        viewModelScope.launch(Dispatchers.IO) {
+            // one time: drop covers saved by older builds from online matching (Telegram's own are fetched again)
+            val m = java.io.File(coverDir, ".clean053")
+            if (!m.exists()) {
+                coverDir.listFiles()?.forEach { f ->
+                    val n = f.name
+                    if (n.endsWith("_ext.jpg") || n.endsWith("_onl.jpg") || (n.startsWith("n_") && (n.endsWith("_x.jpg") || n.endsWith("_o.jpg")))) f.delete()
+                }
+                runCatching { m.writeText("1") }
+            }
+        }
         connectPlayer()
         viewModelScope.launch(Dispatchers.IO) {
             combine(Settings.onlineLookups, Library.tracks.map { it.size }.distinctUntilChanged()) { on, _ -> on }
@@ -177,7 +188,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val p = controller ?: return
         run {
             val k = p.currentMediaItem?.mediaId.orEmpty()
-            if (k != plKey) { plKey = k; plMs = 0; plCounted = false }
+            if (k != plKey) { val prev = plKey; plKey = k; plMs = 0; plCounted = false; onTrackChanged(prev, k) }
             if (p.isPlaying) plMs += 500
             if (plCounted && p.currentPosition < 1500) { plCounted = false; plMs = 0 }
             val dur = p.duration.coerceAtLeast(0L)
@@ -316,64 +327,191 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     suspend fun cachedCover(key: String): ImageBitmap? {
         listCovers.get(key)?.let { return it }
         return withContext(Dispatchers.IO) {
-            val f = listOf("emb", "ext", "onl").map { coverFile(key, it) }.firstOrNull { it.exists() } ?: return@withContext null
+            val f = listOf("emb", "ext").map { coverFile(key, it) }.firstOrNull { it.exists() } ?: return@withContext null
             decodeSampled(f, 160)?.also { listCovers.put(key, it) }
         }
     }
 
-    /**
-     * Best cover for the player: art embedded in the downloaded audio file, else the larger external
-     * album cover Telegram provides, else (when online lookups are on) Cover Art Archive. Null if nothing
-     * better than the list thumbnail exists.
-     */
-    suspend fun bigCover(t: Track, online: Boolean = true): ImageBitmap? {
-        bigCache.get(t.key)?.let { return it }
-        return withContext(Dispatchers.IO) {
-            val emb = coverFile(t.key, "emb")
-            val ext = coverFile(t.key, "ext")
-            val onl = coverFile(t.key, "onl")
-            val msg = runCatching { (c.getMessage(chatId = t.chatId, messageId = t.messageId) as? TdlResult.Success)?.result }.getOrNull()
-            runCatching { if (!emb.exists()) extractEmbedded(t, emb) }
-            if (!emb.exists() && !ext.exists()) {
-                runCatching {
-                    val audio = (msg?.content as? dev.g000sha256.tdl.dto.MessageAudio)?.audio
-                    val best = audio?.externalAlbumCovers?.maxByOrNull { it.width }
-                    if (best != null) {
-                        val p = (c.downloadFile(fileId = best.file.id, priority = 16, offset = 0L, limit = 0L, synchronous = true) as? TdlResult.Success)
-                            ?.result?.local?.path.orEmpty()
-                        if (p.isNotEmpty()) java.io.File(p).copyTo(ext, overwrite = true)
-                    }
+
+    // ---- current song: one cover for the mini player, big player, story and notification ----
+    class CoverState(val key: String, val bmp: ImageBitmap?, val mini: ImageBitmap?, val best: Boolean)
+    val currentCover = MutableStateFlow(CoverState("", null, null, false))
+    private var coverJob: kotlinx.coroutines.Job? = null
+    private val cancelJobs = HashMap<String, kotlinx.coroutines.Job>()
+
+    private fun onTrackChanged(prev: String, key: String) {
+        watchCover(key)
+        scheduleStreamCancel(prev)
+        prefetchLyrics()
+        cancelJobs.remove(key)?.cancel()
+    }
+
+    private fun watchCover(key: String) {
+        coverJob?.cancel()
+        if (key.isEmpty()) { currentCover.value = CoverState("", null, null, false); return }
+        val cached = bigCache.get(key)
+        currentCover.value = CoverState(key, cached, null, cached != null)
+        // never leave the previous song's picture in the notification
+        viewModelScope.launch {
+            val p = controller ?: return@launch
+            val i = p.currentMediaItemIndex
+            if (i in 0 until p.mediaItemCount) {
+                val item = p.getMediaItemAt(i)
+                if (item.mediaId == key && item.mediaMetadata.artworkUri == null) {
+                    val t = Library.tracks.value.firstOrNull { it.key == key }
+                    if (t != null) p.replaceMediaItem(i, withArtwork(item, placeholderArtwork(t)))
                 }
             }
-            if (!emb.exists() && !ext.exists() && !onl.exists() && online && Settings.onlineLookups.value) {
-                runCatching { Online.lookupCoverArt(t.title, t.artist)?.let { if (it.size > 500) onl.writeBytes(it) } }
+        }
+        coverJob = viewModelScope.launch(Dispatchers.IO) { runCatching { coverLoop(key) } }
+    }
+
+    /**
+     * Finds the best cover for the playing song and keeps looking while it is playing: embedded art (readable once
+     * enough of the file has arrived), then Telegram's external cover, then its thumbnail. Re-reads the message each
+     * round so a stale stored file id cannot hide the picture. The tiny inline preview shows at once.
+     */
+    private suspend fun coverLoop(key: String) {
+        var tries = 0
+        var mini: ImageBitmap? = null
+        var lastKind = ""
+        while (kotlinx.coroutines.currentCoroutineContext().isActive) {
+            val t = Library.tracks.value.firstOrNull { it.key == key }
+            if (t == null) { delay(1500); tries++; continue }
+            val emb = coverFile(key, "emb")
+            val ext = coverFile(key, "ext")
+            val msg = kotlinx.coroutines.withTimeoutOrNull(8000) {
+                runCatching { (c.getMessage(chatId = t.chatId, messageId = t.messageId) as? TdlResult.Success)?.result }.getOrNull()
             }
-            // embedded, then Telegram's cover, then the strict online one; a file that cannot be decoded is dropped
-            for (f in listOf(emb, ext, onl)) {
-                if (!f.exists()) continue
-                val bmp = runCatching { decodeSampled(f, 1200) }.getOrNull()
-                if (bmp != null) { if (f == emb) bigCache.put(t.key, bmp); return@withContext bmp }
-                runCatching { f.delete() }
+            val audio = (msg?.content as? dev.g000sha256.tdl.dto.MessageAudio)?.audio
+            val doc = (msg?.content as? dev.g000sha256.tdl.dto.MessageDocument)?.document
+            if (mini == null) {
+                val mb = audio?.albumCoverMinithumbnail?.data ?: doc?.minithumbnail?.data
+                if (mb != null) {
+                    mini = runCatching { BitmapFactory.decodeByteArray(mb, 0, mb.size)?.asImageBitmap() }.getOrNull()
+                    val cur = currentCover.value
+                    if (mini != null && cur.key == key && cur.bmp == null) currentCover.value = CoverState(key, null, mini, false)
+                }
             }
-            // the same picture the notification uses (any saved copy, else Telegram's own thumbnail)
-            val saved = coverDir.listFiles { x -> x.name.startsWith("n_" + t.key.replace(':', '_') + "_") && x.length() > 0 }?.firstOrNull()
-            runCatching { saved?.let { decodeSampled(it, 1200) } }.getOrNull()?.let { return@withContext it }
-            val tb = artworkBytes(t)
-            if (tb != null) runCatching { BitmapFactory.decodeByteArray(tb, 0, tb.size)?.asImageBitmap() }.getOrNull()
-            else null
+            var best: ImageBitmap? = null
+            var kind = ""
+            kotlinx.coroutines.withTimeoutOrNull(10000) { runCatching { if (!emb.exists()) extractEmbedded(t, emb) } }
+            if (emb.exists()) {
+                best = runCatching { decodeSampled(emb, 1200) }.getOrNull()
+                if (best != null) kind = "e" else runCatching { emb.delete() }
+            }
+            if (best == null) {
+                if (!ext.exists()) {
+                    val cov = audio?.externalAlbumCovers?.maxByOrNull { it.width }
+                    if (cov != null) kotlinx.coroutines.withTimeoutOrNull(20000) {
+                        runCatching {
+                            val p = (c.downloadFile(fileId = cov.file.id, priority = 16, offset = 0L, limit = 0L, synchronous = true) as? TdlResult.Success)
+                                ?.result?.local?.path.orEmpty()
+                            if (p.isNotEmpty()) java.io.File(p).copyTo(ext, overwrite = true)
+                        }
+                    }
+                }
+                if (ext.exists()) {
+                    best = runCatching { decodeSampled(ext, 1200) }.getOrNull()
+                    if (best != null) kind = "x" else runCatching { ext.delete() }
+                }
+            }
+            val final = best != null
+            if (best == null) {
+                val id = audio?.albumCoverThumbnail?.file?.id ?: doc?.thumbnail?.file?.id ?: t.coverFileId
+                if (id != 0) {
+                    best = kotlinx.coroutines.withTimeoutOrNull(15000) { runCatching { avatar(id) }.getOrNull() }
+                    if (best != null) kind = "t"
+                }
+            }
+            if (best != null && kind != lastKind) {
+                lastKind = kind
+                if (currentCover.value.key == key) currentCover.value = CoverState(key, best, mini, final)
+                if (final) bigCache.put(key, best)
+                if (kind == "e") listCovers.remove(key)
+                val uri = saveArtwork(key, best, kind)
+                if (uri != null) setCurrentArtwork(key, uri)
+            }
+            if (final) return
+            val done = (c.getFile(fileId = t.fileId) as? TdlResult.Success)?.result?.local?.isDownloadingCompleted == true
+            if (done && lastKind.isNotEmpty()) return
+            delay(if (tries < 8) 2000L else 8000L)
+            tries++
         }
     }
 
-    /** Deletes covers that were fetched (Telegram external or online) so they are looked up again; embedded art stays. */
-    fun clearFetchedCovers() {
-        viewModelScope.launch(Dispatchers.IO) {
-            coverDir.listFiles()?.forEach { f ->
-                val n = f.name
-                if (n.endsWith("_ext.jpg") || n.endsWith("_onl.jpg") || (n.startsWith("n_") && !n.endsWith("_e.jpg"))) f.delete()
+    private fun saveArtwork(key: String, bmp: ImageBitmap, kind: String): android.net.Uri? = runCatching {
+        var a = bmp.asAndroidBitmap()
+        val m = maxOf(a.width, a.height)
+        if (m > 512) a = android.graphics.Bitmap.createScaledBitmap(a, a.width * 512 / m, a.height * 512 / m, true)
+        val f = java.io.File(coverDir, "n_" + key.replace(':', '_') + "_$kind.jpg")
+        f.outputStream().use { a.compress(android.graphics.Bitmap.CompressFormat.JPEG, 88, it) }
+        android.net.Uri.fromFile(f)
+    }.getOrNull()
+
+    /** Puts the picture into the notification of the song that is playing right now, without touching playback. */
+    private suspend fun setCurrentArtwork(key: String, uri: android.net.Uri) = withContext(Dispatchers.Main) {
+        val p = controller ?: return@withContext
+        val i = p.currentMediaItemIndex
+        if (i < 0 || i >= p.mediaItemCount) return@withContext
+        val item = p.getMediaItemAt(i)
+        if (item.mediaId != key || item.mediaMetadata.artworkUri == uri) return@withContext
+        p.replaceMediaItem(i, withArtwork(item, uri))
+    }
+
+    private fun placeholderArtwork(t: Track): android.net.Uri {
+        val hue = (t.title.hashCode() and 0x7fffffff) % 360
+        val f = java.io.File(coverDir, "ph_$hue.jpg")
+        if (!f.exists() || f.length() == 0L) runCatching {
+            val bm = android.graphics.Bitmap.createBitmap(256, 256, android.graphics.Bitmap.Config.ARGB_8888)
+            val cv = android.graphics.Canvas(bm)
+            cv.drawColor(android.graphics.Color.HSVToColor(floatArrayOf(hue.toFloat(), 0.35f, 0.38f)))
+            val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                color = android.graphics.Color.argb(190, 255, 255, 255); textSize = 150f; textAlign = android.graphics.Paint.Align.CENTER
             }
-            bigCache.evictAll(); listCovers.evictAll()
+            cv.drawText("\u266A", 128f, 175f, paint)
+            f.outputStream().use { bm.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, it) }
+        }
+        return android.net.Uri.fromFile(f)
+    }
+
+    // ---- stop the download of a song he skipped away from (3 s grace) ----
+    private fun scheduleStreamCancel(key: String) {
+        if (key.isEmpty()) return
+        cancelJobs.remove(key)?.cancel()
+        cancelJobs[key] = viewModelScope.launch {
+            delay(3000)
+            val p = controller ?: return@launch
+            val cur = p.currentMediaItemIndex
+            val keep = (cur..cur + 2).filter { it in 0 until p.mediaItemCount }.map { p.getMediaItemAt(it).mediaId }.toSet()
+            withContext(Dispatchers.IO) {
+                if (key in keep) return@withContext
+                if (Downloads.active.value?.key == key || Downloads.pending.value.any { it.key == key }) return@withContext
+                if (key in Library.downloaded.value) return@withContext
+                val t = Library.tracks.value.firstOrNull { it.key == key } ?: return@withContext
+                if (t.fileId == 0) return@withContext
+                val f = (c.getFile(fileId = t.fileId) as? TdlResult.Success)?.result ?: return@withContext
+                if (f.local.isDownloadingCompleted || !f.local.isDownloadingActive) return@withContext
+                c.cancelDownloadFile(fileId = t.fileId, onlyIfPending = false)
+            }
         }
     }
+
+    // ---- lyrics for the song that is playing and the next one ----
+    private fun prefetchLyrics() {
+        if (!Settings.onlineLookups.value) return
+        val p = controller ?: return
+        val cur = p.currentMediaItemIndex
+        val keys = (cur..cur + 1).filter { it in 0 until p.mediaItemCount }.map { p.getMediaItemAt(it).mediaId }
+        viewModelScope.launch(Dispatchers.IO) {
+            for (k in keys) {
+                val t = Library.tracks.value.firstOrNull { it.key == k } ?: continue
+                runCatching { Online.lyricsFetch(t.title, t.artist, t.album, t.durationSec) }
+            }
+        }
+    }
+
+    fun clearLyrics() { viewModelScope.launch(Dispatchers.IO) { Online.clearLyrics() } }
 
     fun hasEmbedded(key: String) = coverFile(key, "emb").exists()
 
@@ -412,7 +550,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val art = artworkFile(t) ?: return@launch
             for (i in 0 until p.mediaItemCount) {
                 val item = p.getMediaItemAt(i)
-                if (item.mediaId == t.key && i != p.currentMediaItemIndex) p.replaceMediaItem(i, withArtwork(item, art))
+                if (item.mediaId == t.key && item.mediaMetadata.artworkUri != art) p.replaceMediaItem(i, withArtwork(item, art))
             }
         }
     }
@@ -803,7 +941,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Small JPEG of the song's cover for the system media notification and lock screen. */
     private suspend fun artworkBytes(t: Track): ByteArray? = withContext(Dispatchers.IO) {
         runCatching {
-            var path = listOf("emb", "ext", "onl").map { coverFile(t.key, it) }.firstOrNull { it.exists() }?.path
+            var path = listOf("emb", "ext").map { coverFile(t.key, it) }.firstOrNull { it.exists() }?.path
             if (path == null && t.coverFileId != 0) {
                 path = (c.downloadFile(fileId = t.coverFileId, priority = 16, offset = 0L, limit = 0L, synchronous = true) as? TdlResult.Success)
                     ?.result?.local?.path?.takeIf { it.isNotEmpty() }
@@ -825,7 +963,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * Binder on every queue update and can exceed its 1 MB limit, which freezes controller state (next/previous).
      */
     private suspend fun artworkFile(t: Track): android.net.Uri? = withContext(Dispatchers.IO) {
-        val kind = if (coverFile(t.key, "emb").exists()) "e" else if (coverFile(t.key, "ext").exists()) "x" else if (coverFile(t.key, "onl").exists()) "o" else "t"
+        val kind = if (coverFile(t.key, "emb").exists()) "e" else if (coverFile(t.key, "ext").exists()) "x" else "t"
         val f = java.io.File(coverDir, "n_" + t.key.replace(':', '_') + "_$kind.jpg")
         if (f.exists() && f.length() > 0) return@withContext android.net.Uri.fromFile(f)
         val b = artworkBytes(t) ?: return@withContext null
@@ -860,7 +998,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (index !in list.indices) return
         viewModelScope.launch {
             val art = kotlinx.coroutines.withTimeoutOrNull(1000) { artworkFile(list[index]) }
-            val items = list.mapIndexed { i, t -> mediaItemOf(t).let { if (i == index && art != null) withArtwork(it, art) else it } }
+            val items = list.mapIndexed { i, t -> mediaItemOf(t).let { if (i == index) withArtwork(it, art ?: placeholderArtwork(t)) else it } }
             p.setMediaItems(items, index, 0L)
             p.prepare()
             p.play()

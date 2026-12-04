@@ -941,7 +941,7 @@ fun SettingsScreen(vm: AppViewModel, openStorage: () -> Unit) {
             Text(tr("Positive shows each line earlier. Lines already show 0.3 s early."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Slider(value = lo / 1000f, onValueChange = { Settings.setLyricsOffset((Math.round(it * 10) * 100)) }, valueRange = -1f..1f)
         }
-        SwitchRow("Online lookups", "Fill in genres (MusicBrainz) and fetch lyrics (LRCLIB). Sends only title, artist, album and duration.", online, true) { Settings.setOnlineLookups(it) }
+        SwitchRow("Online lookups", "Fill in genres (MusicBrainz) and fetch lyrics (LRCLIB). Sends only title, artist, album and duration. Covers never use the internet.", online, true) { Settings.setOnlineLookups(it) }
         SwitchRow("Hide duplicates", "Show a song once when the same song is in several sources", hideDup, true) { Settings.setHideDuplicates(it) }
         Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick = { showHidden = true }) { Text(tr("Hidden songs (${hiddenKeys.size})")) }
@@ -980,7 +980,7 @@ fun SettingsScreen(vm: AppViewModel, openStorage: () -> Unit) {
             OutlinedButton(onClick = { vm.sync(full = false) }) { Text(tr("Sync now")) }
             OutlinedButton(onClick = { vm.rebuildIndex() }) { Text(tr("Rebuild index")) }
             OutlinedButton(onClick = { vm.clearIndex() }) { Text(tr("Clear index")) }
-            OutlinedButton(onClick = { vm.clearFetchedCovers() }) { Text(tr("Clear fetched covers")) }
+            OutlinedButton(onClick = { vm.clearLyrics() }) { Text(tr("Clear lyrics")) }
         }
 
         }
@@ -1096,7 +1096,10 @@ fun MiniPlayer(vm: AppViewModel, np: NowPlaying, onOpen: () -> Unit) {
             val frac = if (np.durationMs > 0) (np.positionMs.toFloat() / np.durationMs).coerceIn(0f, 1f) else 0f
             LinearProgressIndicator(progress = { frac }, modifier = Modifier.fillMaxWidth().height(2.dp))
             Row(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Cover(vm, cover, np.title, 40, 10)
+                val mcc by vm.currentCover.collectAsState()
+                val mb = if (mcc.key == np.key) (mcc.bmp ?: mcc.mini) else null
+                if (mb != null) Image(mb, null, modifier = Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)), contentScale = ContentScale.Crop)
+                else Cover(vm, cover, np.title, 40, 10)
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(np.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
@@ -1138,18 +1141,8 @@ private fun FullPlayerBody(vm: AppViewModel, np: NowPlaying, onClose: () -> Unit
     BackHandler(enabled = showQueue || showLyrics) { showQueue = false; showLyrics = false }
         val curT = remember(np.key, tracks) { tracks.firstOrNull { it.key == np.key } }
         val isDownNow = np.key in Library.downloaded.collectAsState().value
-        val bigBmp by produceState<ImageBitmap?>(null, np.key, isDownNow) {
-            val t = curT ?: return@produceState
-            var tries = 0
-            while (tries < 25) {
-                // the embedded picture wins; it can be readable a few seconds into the stream
-                val e = runCatching { vm.embeddedCover(t) }.getOrNull()
-                if (e != null) { value = e; return@produceState }
-                if (value == null || tries == 3) value = runCatching { vm.bigCover(t, online = tries >= 3) }.getOrNull() ?: value
-                kotlinx.coroutines.delay(if (tries < 3) 1500L else 3000L)
-                tries++
-            }
-        }
+        val cc by vm.currentCover.collectAsState()
+        val bigBmp: ImageBitmap? = if (cc.key == np.key) cc.bmp else null
     val bb = bigBmp
     val blurBg = remember(bb) {
         bb?.let {
@@ -1242,6 +1235,7 @@ private fun FullPlayerBody(vm: AppViewModel, np: NowPlaying, onClose: () -> Unit
                 Box(Modifier.swipeSongs(vm).border(4.dp, frameColor, RoundedCornerShape(32.dp)).padding(6.dp)) {
                     androidx.compose.animation.Crossfade(bb, animationSpec = androidx.compose.animation.core.tween(400), label = "cover") { b ->
                         if (b != null) Image(b, null, modifier = Modifier.size((side - 20).dp).clip(RoundedCornerShape(26.dp)), contentScale = ContentScale.Crop)
+                        else if (cc.key == np.key && cc.mini != null) Image(cc.mini!!, null, modifier = Modifier.size((side - 20).dp).clip(RoundedCornerShape(26.dp)), contentScale = ContentScale.Crop, filterQuality = androidx.compose.ui.graphics.FilterQuality.Low)
                         else Cover(vm, cover, np.title, side - 20, 26)
                     }
                 }
@@ -1313,13 +1307,18 @@ fun LyricsView(vm: AppViewModel, np: NowPlaying, modifier: Modifier, compact: Bo
     val online by Settings.onlineLookups.collectAsState()
     val tracks by vm.tracks.collectAsState()
     val t = remember(np.key, tracks) { tracks.firstOrNull { it.key == np.key } }
-    val state by produceState<Result<LyricsResult?>?>(null, np.key, online) {
+    var retryN by remember(np.key) { mutableStateOf(0) }
+    val state by produceState<Online.LyricsOutcome?>(null, np.key, online, retryN) {
+        val ti = t?.title ?: np.title
+        val ar = t?.artist ?: np.artist
         value = null
-        if (!online) return@produceState
+        // saved lyrics always show, with or without internet and with the switch on or off
+        val cached = if (retryN == 0) withContext(Dispatchers.IO) { runCatching { Online.lyricsCached(ti, ar) }.getOrNull() } else null
+        if (cached != null) { value = cached; return@produceState }
+        if (!online) { value = Online.LyricsOutcome(Online.LyricsOutcome.OFF, null); return@produceState }
         value = withContext(Dispatchers.IO) {
-            runCatching {
-                Online.lookupLyrics(t?.title ?: np.title, t?.artist ?: np.artist, t?.album ?: "", t?.durationSec ?: (np.durationMs / 1000).toInt())
-            }
+            runCatching { Online.lyricsFetch(ti, ar, t?.album ?: "", t?.durationSec ?: (np.durationMs / 1000).toInt(), force = retryN > 0) }
+                .getOrElse { Online.LyricsOutcome(Online.LyricsOutcome.NO_CONNECTION, null) }
         }
     }
     val offsetMs by Settings.lyricsOffsetMs.collectAsState()
@@ -1330,12 +1329,18 @@ fun LyricsView(vm: AppViewModel, np: NowPlaying, modifier: Modifier, compact: Bo
     androidx.compose.foundation.layout.BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
         val r = state
         when {
-            !online -> if (!compact) Text(tr("Online lookups are off. Turn them on in Settings to fetch lyrics."), color = dim, textAlign = center)
             r == null -> CircularProgressIndicator(Modifier.size(if (compact) 20.dp else 40.dp))
-            r.isFailure -> if (!compact) Text(tr("No lyrics found for this song."), color = dim)
-            r.getOrNull() == null -> if (!compact) Text(tr("No lyrics found for this song."), color = dim)
+            r.kind == Online.LyricsOutcome.OFF -> if (!compact) Text(tr("Online lookups are off. Turn them on in Settings to fetch lyrics."), color = dim, textAlign = center)
+            r.kind == Online.LyricsOutcome.NO_CONNECTION -> if (!compact) Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(tr("No connection, lyrics not saved yet."), color = dim, textAlign = center)
+                TextButton(onClick = { retryN++ }) { Text(tr("Retry")) }
+            }
+            r.kind == Online.LyricsOutcome.NONE -> if (!compact) Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(tr("No lyrics found for this song."), color = dim)
+                TextButton(onClick = { retryN++ }) { Text(tr("Retry")) }
+            }
             else -> {
-                val l = r.getOrNull()!!
+                val l = r.result!!
                 val hasSync = l.synced.isNotEmpty()
                 val cur = if (hasSync) l.synced.indexOfLast { it.first <= posNow + 300 + offsetMs }.coerceAtLeast(0) else 0
                 if (l.instrumental) Text(tr("Instrumental"), color = dim)
