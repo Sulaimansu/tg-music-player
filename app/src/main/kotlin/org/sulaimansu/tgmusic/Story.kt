@@ -62,6 +62,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.keepScreenOn
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -71,6 +72,7 @@ import kotlin.math.abs
 import kotlin.math.sin
 import kotlin.math.cos
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 private val STORY_PARTS = listOf(
     "profile" to "Profile", "bio" to "Bio", "lyrics" to "Lyrics",
