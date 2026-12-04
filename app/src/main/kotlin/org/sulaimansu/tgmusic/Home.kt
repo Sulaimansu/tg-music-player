@@ -420,7 +420,7 @@ fun HomeScreen(vm: AppViewModel, np: NowPlaying, active: Boolean, goTab: (Int) -
     var sel by remember { mutableStateOf("player") }
     var tab by remember { mutableStateOf("player") }
     // keep the screen on while Home is visible; released automatically when Home leaves composition or the app backgrounds
-    BoxWithConstraints(Modifier.fillMaxSize().background(Color(0xFF101014)).keepScreenOn(active)) {
+    BoxWithConstraints(Modifier.fillMaxSize().background(Color(0xFF101014)).then(if (active) Modifier.keepScreenOn() else Modifier)) {
         val d = LocalDensity.current
         val cw = with(d) { maxWidth.toPx() }
         val chh = with(d) { maxHeight.toPx() }
