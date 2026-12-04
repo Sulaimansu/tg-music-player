@@ -118,4 +118,37 @@ class MovableRtlTest {
         val back = bounds()
         assertTrue("RTL drag back left: moved=$moved back=$back", back.left < moved.left - 40.dp)
     }
+
+    // Absolute placement: left edge must equal x * containerWidth in BOTH directions.
+    @Test
+    fun placement_ltr_leftEqualsXTimesWidth() {
+        harness(LayoutDirection.Ltr, xIn = 0.1f, wIn = 0.3f)
+        val b = bounds()
+        assertTrue("LTR left should be 40dp, was ${b.left}", kotlin.math.abs(b.left.value - 40f) < 1f)
+    }
+
+    @Test
+    fun placement_rtl_leftEqualsXTimesWidth() {
+        harness(LayoutDirection.Rtl, xIn = 0.1f, wIn = 0.3f)
+        val b = bounds()
+        assertTrue("RTL left should be 40dp, was ${b.left} (right edge ${b.right})", kotlin.math.abs(b.left.value - 40f) < 1f)
+    }
+
+    @Test
+    fun rtl_dragFullyLeft_reachesLeftEdge() {
+        harness(LayoutDirection.Rtl, xIn = 0.1f, wIn = 0.3f)
+        dragLeft(300f)
+        rule.waitForIdle()
+        val b = bounds()
+        assertTrue("RTL after big left drag, left should be ~0dp, was ${b.left}", b.left.value < 2f)
+    }
+
+    @Test
+    fun rtl_dragFullyRight_staysOnScreen() {
+        harness(LayoutDirection.Rtl, xIn = 0.1f, wIn = 0.3f)
+        dragRight(600f)
+        rule.waitForIdle()
+        val b = bounds()
+        assertTrue("RTL after big right drag, right edge must be <= 400dp, was ${b.right}", b.right.value <= 401f)
+    }
 }
