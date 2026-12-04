@@ -167,10 +167,12 @@ private fun Movable(
     editing: Boolean, selected: Boolean, onSelect: () -> Unit,
     onCommit: (Float, Float, Float, Float) -> Unit, content: @Composable () -> Unit,
 ) {
-    var x by remember(xIn, yIn, wIn, hIn) { mutableStateOf(xIn) }
-    var y by remember(xIn, yIn, wIn, hIn) { mutableStateOf(yIn) }
-    var w by remember(xIn, yIn, wIn, hIn) { mutableStateOf(wIn) }
-    var h by remember(xIn, yIn, wIn, hIn) { mutableStateOf(hIn) }
+    // stable state objects: the gesture lambdas below are created once and must keep writing to the same state
+    var x by remember { mutableStateOf(xIn) }
+    var y by remember { mutableStateOf(yIn) }
+    var w by remember { mutableStateOf(wIn) }
+    var h by remember { mutableStateOf(hIn) }
+    LaunchedEffect(xIn, yIn, wIn, hIn) { x = xIn; y = yIn; w = wIn; h = hIn }
     val cwS by rememberUpdatedState(cw)
     val chS by rememberUpdatedState(ch)
     val commit by rememberUpdatedState(onCommit)
