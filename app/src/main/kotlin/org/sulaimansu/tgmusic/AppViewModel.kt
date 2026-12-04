@@ -8,6 +8,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
@@ -375,7 +376,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         var tries = 0
         var mini: ImageBitmap? = null
         var lastKind = ""
-        while (kotlinx.coroutines.currentCoroutineContext().isActive) {
+        while (kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]?.isActive != false) {
             val t = Library.tracks.value.firstOrNull { it.key == key }
             if (t == null) { delay(1500); tries++; continue }
             val emb = coverFile(key, "emb")
