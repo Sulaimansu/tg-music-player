@@ -313,7 +313,7 @@ private fun LyricsWidget(vm: AppViewModel, np: NowPlaying, th: HT) {
         for (i in from..to) {
             Text(
                 lines[i], Modifier.fillMaxWidth(), textAlign = align, maxLines = 3, overflow = TextOverflow.Ellipsis,
-                style = TextStyle(fontFamily = fam, fontSize = (if (i == cur) size else size * 0.78f).sp, shadow = shadow,
+                style = TextStyle(fontFamily = fam, fontSize = (if (i == cur) size.toFloat() else size * 0.78f).sp, shadow = shadow,
                     fontWeight = if (i == cur) FontWeight.Bold else FontWeight.Normal, textDirection = androidx.compose.ui.text.style.TextDirection.Content),
                 color = color.copy(alpha = if (i == cur) 1f else 0.55f),
             )
