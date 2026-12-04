@@ -10,6 +10,7 @@ class TgApp : Application() {
         Online.init(this)
         runCatching { ListenLog.init(this) }
         runCatching { HomeStore.init(this) }
+        runCatching { QueueStore.init(this) }
         Export.init(this)
         Tdl.start(this)
     }

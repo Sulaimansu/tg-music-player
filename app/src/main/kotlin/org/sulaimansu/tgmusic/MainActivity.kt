@@ -48,7 +48,7 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         super.onStop()
         // save pending changes (genres, tags) as soon as the app leaves the screen
-        Thread { runCatching { Library.flush(); Online.saveGenres() } }.start()
+        Thread { runCatching { Library.flush(); Online.saveGenres(); QueueStore.flush() } }.start()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

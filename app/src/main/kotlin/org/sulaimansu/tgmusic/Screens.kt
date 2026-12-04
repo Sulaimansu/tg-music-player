@@ -145,7 +145,8 @@ fun MainScaffold(vm: AppViewModel) {
                 }
             },
         ) { pad ->
-            Box(Modifier.padding(pad).fillMaxSize()) {
+            // Home is fullscreen: skip the top inset there (it left a dark band over the background), other tabs keep it
+            Box(Modifier.padding(if (tab == 0) androidx.compose.foundation.layout.PaddingValues(bottom = pad.calculateBottomPadding()) else pad).fillMaxSize()) {
                 androidx.compose.animation.AnimatedContent(
                     targetState = tab,
                     transitionSpec = {

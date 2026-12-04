@@ -58,6 +58,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.keepScreenOn
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
@@ -84,11 +85,36 @@ fun StoryScreen(vm: AppViewModel, np: NowPlaying, onClose: () -> Unit) {
     var chrome by remember { mutableStateOf(true) }
     var panel by remember { mutableStateOf(false) }
     var touch by remember { mutableStateOf(0) }
+    var exporting by remember { mutableStateOf(false) }
+    var exportProgress by remember { mutableStateOf(0f) }
+    var exportPick by remember { mutableStateOf(false) }
+    val cardLayer = androidx.compose.ui.graphics.rememberGraphicsLayer()
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val appCtx = LocalContext.current.applicationContext
+    fun startExport(seconds: Int) {
+        if (exporting) return
+        if (!np.isPlaying) vm.togglePlay() // no audio flows while paused, so make sure the song plays
+        exporting = true; exportProgress = 0f; chrome = false; panel = false
+        scope.launch {
+            val uri = VideoExport.export(appCtx, cardLayer, seconds) { exportProgress = it }
+            exporting = false
+            if (uri != null) {
+                runCatching {
+                    val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                        type = "video/mp4"
+                        putExtra(android.content.Intent.EXTRA_STREAM, uri)
+                        addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    appCtx.startActivity(android.content.Intent.createChooser(send, null).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                }
+            }
+        }
+    }
     // controls fade away after a few seconds so the recording is clean; a tap brings them back
     LaunchedEffect(touch, panel) {
         if (chrome && !panel) { delay(3500); chrome = false }
     }
-    BackHandler { if (panel) panel = false else onClose() }
+    BackHandler { if (exporting) Unit else if (panel) panel = false else onClose() }
     val t = remember(np.key, tracks) { tracks.firstOrNull { it.key == np.key } }
     val cc by vm.currentCover.collectAsState()
     val bigBmp: ImageBitmap? = if (cc.key == np.key) cc.bmp else null
@@ -128,10 +154,11 @@ fun StoryScreen(vm: AppViewModel, np: NowPlaying, onClose: () -> Unit) {
         }
     }
     MaterialTheme(colorScheme = darkColorScheme(primary = Color.White, onBackground = Color.White, onSurfaceVariant = Color(0xCCFFFFFF), background = Color(0xFF101014))) {
-        Surface(Modifier.fillMaxSize().clickable(indication = null, interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }) {
+        Surface(Modifier.fillMaxSize().then(if (exporting) androidx.compose.ui.Modifier.keepScreenOn() else androidx.compose.ui.Modifier).clickable(indication = null, interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }) {
             if (panel) panel = false else { chrome = !chrome; touch++ }
         }, color = Color(0xFF101014)) {
             Box(Modifier.fillMaxSize()) {
+                Box(Modifier.fillMaxSize().graphicsLayer(cardLayer)) {
                 androidx.compose.animation.Crossfade(blurBg, animationSpec = tween(700), label = "sbg") { bg ->
                     if (bg != null) Image(bg, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, filterQuality = androidx.compose.ui.graphics.FilterQuality.Medium)
                 }
@@ -213,10 +240,29 @@ fun StoryScreen(vm: AppViewModel, np: NowPlaying, onClose: () -> Unit) {
                         Text("RythmGram", style = MaterialTheme.typography.labelMedium, color = Color(0x80FFFFFF), letterSpacing = androidx.compose.ui.unit.TextUnit(3f, androidx.compose.ui.unit.TextUnitType.Sp))
                     }
                 }
+                }
                 AnimatedVisibility(chrome, enter = fadeIn(tween(200)), exit = fadeOut(tween(400)), modifier = Modifier.align(Alignment.TopEnd)) {
                     Row(Modifier.systemBarsPadding().padding(4.dp)) {
+                        IconButton(onClick = { exportPick = true; touch++ }) { Icon(Ic.Download, "Export video", tint = Color.White) }
                         IconButton(onClick = { panel = !panel; touch++ }) { Icon(Ic.Settings, "Customize", tint = Color.White) }
                         IconButton(onClick = onClose) { Icon(Ic.Close, "Close", tint = Color.White) }
+                    }
+                }
+                if (exportPick) androidx.compose.material3.AlertDialog(
+                    onDismissRequest = { exportPick = false },
+                    title = { Text(tr("Export video")) },
+                    text = { Text(tr("Records the card with the music, from the current position. The video is saved to the gallery.")) },
+                    confirmButton = {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(15, 30, 60).forEach { s -> TextButton(onClick = { exportPick = false; startExport(s) }) { Text("$s") } }
+                        }
+                    },
+                    dismissButton = { TextButton(onClick = { exportPick = false }) { Text(tr("Cancel")) } },
+                )
+                if (exporting) Box(Modifier.fillMaxSize().background(Color(0x99000000)).clickable(indication = null, interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }) {}, contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        androidx.compose.material3.CircularProgressIndicator(progress = { exportProgress }, color = Color.White)
+                        Text(tr("Exporting..."), Modifier.padding(top = 12.dp), color = Color.White)
                     }
                 }
                 AnimatedVisibility(panel, enter = fadeIn(tween(200)), exit = fadeOut(tween(200)), modifier = Modifier.align(Alignment.BottomCenter)) {
@@ -350,14 +396,14 @@ private class Pt(val x: Float, val y: Float, val sp: Float, val sz: Float, val p
 
 /** Background particles. Positions are a pure function of time, so they stay smooth and cost almost nothing. */
 @Composable
-internal fun Particles(style: String, modifier: Modifier) {
+internal fun Particles(style: String, modifier: Modifier, reactive: Boolean = true) {
     val pts = remember(style) {
         val r = java.util.Random(7)
         List(if (style == "snow") 60 else 42) { Pt(r.nextFloat(), r.nextFloat(), 0.4f + r.nextFloat(), 0.4f + r.nextFloat(), r.nextFloat() * 6.28f, 0.5f + r.nextFloat()) }
     }
     var t by remember { mutableStateOf(0f) }
     var boost by remember { mutableStateOf(0f) }
-    LaunchedEffect(style) {
+    LaunchedEffect(style, reactive) {
         var last = 0L
         var e = 0f
         while (true) {
@@ -366,7 +412,7 @@ internal fun Particles(style: String, modifier: Modifier) {
             val dt = if (last == 0L) 0.016f else ((now - last) / 1e9f).coerceAtMost(0.05f)
             last = now
             // they follow the music: faster and a little bigger with energy, and a quick jump on each beat
-            val target = if (Spectrum.live) minOf(1f, Spectrum.energy * 1.6f + Spectrum.pulse() * 0.8f) else 0f
+            val target = if (reactive && Spectrum.live) minOf(1f, Spectrum.energy * 1.6f + Spectrum.pulse() * 0.8f) else 0f
             e += (target - e) * (1f - Math.exp((-dt * (if (target > e) 20f else 4f)).toDouble()).toFloat())
             boost = e
             t += dt * (0.7f + 2.6f * e)

@@ -419,15 +419,16 @@ fun HomeScreen(vm: AppViewModel, np: NowPlaying, active: Boolean, goTab: (Int) -
     var menu by remember { mutableStateOf(false) }
     var sel by remember { mutableStateOf("player") }
     var tab by remember { mutableStateOf("player") }
+    var chrome by remember { mutableStateOf(true) }
     // keep the screen on while Home is visible; released automatically when Home leaves composition or the app backgrounds
     BoxWithConstraints(Modifier.fillMaxSize().background(Color(0xFF101014)).then(if (active) Modifier.keepScreenOn() else Modifier)) {
         val d = LocalDensity.current
         val cw = with(d) { maxWidth.toPx() }
         val chh = with(d) { maxHeight.toPx() }
         HomeBackground(th, active && !edit.let { false })
-        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = th.f("dim", 0.3f))))
+        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = th.f("dim", 0.3f))).clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) { if (!edit) chrome = !chrome })
         val particles = th.s("hParticles", "off")
-        if (particles != "off") Particles(particles, Modifier.fillMaxSize())
+        if (particles != "off") Particles(particles, Modifier.fillMaxSize(), th.b("hParticlesReact", true))
         if (edit && panel) Box(Modifier.fillMaxSize().clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) { panel = false })
         if (th.b("clockOn", false)) {
             Movable(th.f("cx", 0.06f), th.f("cy", 0.08f), th.f("cw", 0.6f), th.f("ch", 0.14f), cw, chh, edit, sel == "clock", { sel = "clock"; tab = "clock"; panel = false },
@@ -445,7 +446,8 @@ fun HomeScreen(vm: AppViewModel, np: NowPlaying, active: Boolean, goTab: (Int) -
             Movable(th.f("vx", 0.05f), th.f("vy", 0.84f), th.f("vw", 0.90f), th.f("vh", 0.10f), cw, chh, edit, sel == "vis", { sel = "vis"; tab = "vis"; panel = false },
                 { x, y, w, h -> HomeStore.update { it.put("vx", x.toDouble()).put("vy", y.toDouble()).put("vw", w.toDouble()).put("vh", h.toDouble()) } }) { VisWidget(vm, np) }
         }
-        Row(Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        androidx.compose.animation.AnimatedVisibility(chrome || edit, enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(200)), exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(300)), modifier = Modifier.align(Alignment.TopEnd)) {
+        Row(Modifier.statusBarsPadding().padding(8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             if (edit && !panel) Surface(shape = RoundedCornerShape(20.dp), color = Color.Black.copy(alpha = 0.45f), modifier = Modifier.clickable { panel = true }) {
                 Text(tr("Options"), Modifier.padding(horizontal = 14.dp, vertical = 8.dp), color = Color.White)
             }
@@ -462,6 +464,7 @@ fun HomeScreen(vm: AppViewModel, np: NowPlaying, active: Boolean, goTab: (Int) -
                     }
                 }
             }
+        }
         }
         if (edit && panel) {
             Surface(
@@ -627,6 +630,7 @@ private fun BackgroundOptions(th: HT) {
     }
     Sl("Dim", th.f("dim", 0.3f), 0f..0.85f) { v -> HomeStore.update { it.put("dim", v.toDouble()) } }
     Opt("Particles", listOf("off" to "Off", "embers" to "Embers", "ash" to "Ash", "snow" to "Snow", "fireflies" to "Fireflies", "bubbles" to "Bubbles"), th.s("hParticles", "off")) { HomeStore.update { o -> o.put("hParticles", it) } }
+    if (th.s("hParticles", "off") != "off") Sw("Particles follow the music", th.b("hParticlesReact", true)) { v -> HomeStore.update { it.put("hParticlesReact", v) } }
     if (th.s("bgType", "none") == "video") Text(tr("A video background uses battery. It is muted, loops, and pauses when you leave the app."), style = MaterialTheme.typography.bodySmall)
 }
 

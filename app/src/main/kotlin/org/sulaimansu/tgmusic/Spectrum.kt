@@ -21,6 +21,10 @@ object Spectrum {
     @Volatile var beatAt = 0L
     @Volatile var beatStrength = 0f
     @Volatile var energy = 0f
+    /** Set while a video export records: receives copies of the decoded 16-bit PCM that passes through. */
+    @Volatile var pcmRecorder: ((ByteArray) -> Unit)? = null
+    @Volatile var pcmRate = 0
+    @Volatile var pcmChannels = 0
     fun pulse(): Float { val dt = System.currentTimeMillis() - beatAt; return if (dt > 600) 0f else beatStrength * Math.exp(-dt / 140.0).toFloat() }
     val live get() = System.currentTimeMillis() - updatedAt < 400
 }
@@ -44,6 +48,7 @@ class SpectrumProcessor : BaseAudioProcessor() {
         if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT) return AudioProcessor.AudioFormat.NOT_SET
         rate = inputAudioFormat.sampleRate
         channels = inputAudioFormat.channelCount.coerceAtLeast(1)
+        Spectrum.pcmRate = rate; Spectrum.pcmChannels = channels
         // log spaced bands from 50 Hz to 12 kHz (bounded by Nyquist)
         val lo = 50.0
         val hi = minOf(12000.0, rate / 2.0 - 1)
@@ -60,6 +65,12 @@ class SpectrumProcessor : BaseAudioProcessor() {
     override fun queueInput(inputBuffer: java.nio.ByteBuffer) {
         val size = inputBuffer.remaining()
         if (size == 0) return
+        Spectrum.pcmRecorder?.let { rec ->
+            val copy = ByteArray(size)
+            val d = inputBuffer.duplicate()
+            d.get(copy)
+            runCatching { rec(copy) }
+        }
         val out = replaceOutputBuffer(size)
         val dup = inputBuffer.duplicate().order(ByteOrder.nativeOrder())
         val frameBytes = 2 * channels

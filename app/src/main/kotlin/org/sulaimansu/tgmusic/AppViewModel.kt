@@ -168,6 +168,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) { refreshQueue(); prefillArtwork() }
                 })
                 refreshQueue()
+                restoreQueue(ctl)
             } catch (e: Exception) {
                 error.value = "Player: ${e.message}"
             }
@@ -178,12 +179,48 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Restores the last queue, paused, so the next launch lands where the user left off. Runs once per controller connection. */
+    private var queueRestored = false
+    private fun restoreQueue(p: androidx.media3.common.Player) {
+        if (queueRestored || p.mediaItemCount > 0) return
+        queueRestored = true
+        val s = QueueStore.load() ?: return
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.Main) {
+            runCatching {
+                val items = s.items.map { e ->
+                    val t = Track(e.chatId, e.messageId, e.title, e.artist, e.durationSec, e.mime, e.date, e.chatTitle, 0, e.size, e.coverFileId, e.album)
+                    mediaItemOf(t)
+                }
+                p.shuffleModeEnabled = s.shuffle
+                p.repeatMode = s.repeat
+                p.setMediaItems(items, s.index, s.positionMs)
+                p.prepare() // ready but not playing
+                prefillArtwork()
+            }
+        }
+    }
+
+    /** Snapshots the current queue into QueueStore (debounced); call from any queue/track/position change. */
+    private fun saveQueue() {
+        val p = controller ?: return
+        if (p.mediaItemCount == 0) return
+        val lib = Library.tracks.value
+        val items = (0 until p.mediaItemCount).map { i ->
+            val it = p.getMediaItemAt(i)
+            val t = lib.firstOrNull { x -> x.key == it.mediaId }
+            if (t != null) QueueStore.Entry(t.chatId, t.messageId, t.title, t.artist, t.durationSec, t.mime, t.date, t.chatTitle, t.size, t.coverFileId, t.album)
+            else QueueStore.Entry(0, 0, it.mediaMetadata.title?.toString().orEmpty(), it.mediaMetadata.artist?.toString().orEmpty(), 0, "", 0, it.mediaMetadata.albumTitle?.toString().orEmpty(), 0, 0, "")
+        }
+        QueueStore.saveSoon(QueueStore.State(items, p.currentMediaItemIndex.coerceIn(0, items.size - 1), p.currentPosition.coerceAtLeast(0L), p.shuffleModeEnabled, p.repeatMode))
+    }
+
     private fun refreshQueue() {
         val p = controller ?: return
         queue.value = (0 until p.mediaItemCount).map { i ->
             val it = p.getMediaItemAt(i)
             QueueEntry(i, it.mediaId, it.mediaMetadata.title?.toString().orEmpty(), it.mediaMetadata.artist?.toString().orEmpty())
         }
+        saveQueue()
     }
 
     private var plStart = 0L
@@ -202,9 +239,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private var plKey = ""
     private var plMs = 0L
     private var plCounted = false
+    private var lastQueueSave = 0L
 
     private fun refreshNowPlaying() {
         val p = controller ?: return
+        // keep the stored position fresh without writing constantly: every ~5 s while playing, and right away when paused
+        val nowMs = System.currentTimeMillis()
+        if (p.mediaItemCount > 0 && (!p.isPlaying || nowMs - lastQueueSave > 5000)) { lastQueueSave = nowMs; saveQueue() }
         run {
             val k = p.currentMediaItem?.mediaId.orEmpty()
             if (k != plKey) {

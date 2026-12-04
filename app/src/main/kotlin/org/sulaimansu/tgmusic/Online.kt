@@ -131,12 +131,16 @@ object Online {
     private fun parse(o: JSONObject): LyricsResult {
         val synced = ArrayList<Pair<Long, String>>()
         val rx = Regex("""^\[(\d+):(\d+(?:\.\d+)?)](.*)$""")
-        for (line in o.optString("syncedLyrics", "").lines()) {
+        // optString returns the literal "null" for a JSON null; LRCLIB sends plainLyrics/syncedLyrics as null when absent
+        val syncedRaw = if (o.isNull("syncedLyrics")) "" else o.optString("syncedLyrics", "")
+        for (line in syncedRaw.lines()) {
             val m = rx.find(line.trim()) ?: continue
             val ms = (m.groupValues[1].toLong() * 60_000 + (m.groupValues[2].toDouble() * 1000).toLong())
             synced.add(ms to m.groupValues[3].trim())
         }
-        return LyricsResult(o.optString("plainLyrics", ""), synced, o.optBoolean("instrumental", false))
+        val plainRaw = if (o.isNull("plainLyrics")) "" else o.optString("plainLyrics", "")
+        // the "null" check also repairs cached files written before this fix
+        return LyricsResult(if (plainRaw == "null") "" else plainRaw, synced, o.optBoolean("instrumental", false))
     }
 
     class LyricsOutcome(val kind: Int, val result: LyricsResult?) {
