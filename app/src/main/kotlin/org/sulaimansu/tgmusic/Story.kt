@@ -59,6 +59,9 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.drawscope.draw
+import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.keepScreenOn
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
@@ -161,7 +164,10 @@ fun StoryScreen(vm: AppViewModel, np: NowPlaying, onClose: () -> Unit) {
             if (panel) panel = false else { chrome = !chrome; touch++ }
         }, color = Color(0xFF101014)) {
             Box(Modifier.fillMaxSize()) {
-                Box(Modifier.fillMaxSize().graphicsLayer(cardLayer)) {
+                Box(Modifier.fillMaxSize().drawWithContent {
+                    cardLayer.record { this@drawWithContent.drawContent() }
+                    drawLayer(cardLayer)
+                }) {
                 androidx.compose.animation.Crossfade(blurBg, animationSpec = tween(700), label = "sbg") { bg ->
                     if (bg != null) Image(bg, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, filterQuality = androidx.compose.ui.graphics.FilterQuality.Medium)
                 }
