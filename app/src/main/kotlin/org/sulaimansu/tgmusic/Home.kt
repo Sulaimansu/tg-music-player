@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -184,14 +185,14 @@ private fun Movable(
         }
     } else Modifier
     Box(
-        Modifier.offset { IntOffset((x * cw).roundToInt(), (y * ch).roundToInt()) }
+        Modifier.absoluteOffset { IntOffset((x * cw).roundToInt(), (y * ch).roundToInt()) }
             .size(with(d) { (w * cw).toDp() }, with(d) { (h * ch).toDp() })
             .then(frame).then(drag),
     ) {
         content()
         if (editing) {
             Box(
-                Modifier.align(Alignment.BottomEnd).size(30.dp).background(MaterialTheme.colorScheme.primary, CircleShape)
+                Modifier.align(Alignment { sz, sp, _ -> IntOffset(sp.width - sz.width, sp.height - sz.height) }).size(30.dp).background(MaterialTheme.colorScheme.primary, CircleShape)
                     .pointerInput(Unit) {
                         detectDragGestures(onDragStart = { sel() }, onDragEnd = { commit(x, y, w, h) }) { c, a ->
                             c.consume()
@@ -349,11 +350,13 @@ private fun ClockWidget(th: HT) {
 // ---------- screen ----------
 
 @Composable
-fun HomeScreen(vm: AppViewModel, np: NowPlaying, active: Boolean, openFull: () -> Unit) {
+fun HomeScreen(vm: AppViewModel, np: NowPlaying, active: Boolean, goTab: (Int) -> Unit, openFull: () -> Unit) {
     val themes by HomeStore.themes.collectAsState()
     val activeId by HomeStore.activeId.collectAsState()
     val th = remember(themes, activeId) { HomeStore.active() }
     var edit by remember { mutableStateOf(false) }
+    var panel by remember { mutableStateOf(false) }
+    var menu by remember { mutableStateOf(false) }
     var sel by remember { mutableStateOf("player") }
     var tab by remember { mutableStateOf("player") }
     BoxWithConstraints(Modifier.fillMaxSize().background(Color(0xFF101014))) {
@@ -362,24 +365,38 @@ fun HomeScreen(vm: AppViewModel, np: NowPlaying, active: Boolean, openFull: () -
         val chh = with(d) { maxHeight.toPx() }
         HomeBackground(th, active && !edit.let { false })
         Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = th.f("dim", 0.3f))))
+        if (edit && panel) Box(Modifier.fillMaxSize().clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) { panel = false })
         if (th.b("clockOn", false)) {
-            Movable(th.f("cx", 0.06f), th.f("cy", 0.08f), th.f("cw", 0.6f), th.f("ch", 0.14f), cw, chh, edit, sel == "clock", { sel = "clock"; tab = "clock" },
+            Movable(th.f("cx", 0.06f), th.f("cy", 0.08f), th.f("cw", 0.6f), th.f("ch", 0.14f), cw, chh, edit, sel == "clock", { sel = "clock"; tab = "clock"; panel = false },
                 { x, y, w, h -> HomeStore.update { it.put("cx", x.toDouble()).put("cy", y.toDouble()).put("cw", w.toDouble()).put("ch", h.toDouble()) } }) { ClockWidget(th) }
         }
         if (th.b("lyricsOn", true)) {
-            Movable(th.f("lx", 0.06f), th.f("ly", 0.30f), th.f("lw", 0.88f), th.f("lh", 0.24f), cw, chh, edit, sel == "lyrics", { sel = "lyrics"; tab = "lyrics" },
+            Movable(th.f("lx", 0.06f), th.f("ly", 0.30f), th.f("lw", 0.88f), th.f("lh", 0.24f), cw, chh, edit, sel == "lyrics", { sel = "lyrics"; tab = "lyrics"; panel = false },
                 { x, y, w, h -> HomeStore.update { it.put("lx", x.toDouble()).put("ly", y.toDouble()).put("lw", w.toDouble()).put("lh", h.toDouble()) } }) { LyricsWidget(vm, np, th) }
         }
-        Movable(th.f("px", 0.05f), th.f("py", 0.60f), th.f("pw", 0.90f), th.f("ph", 0.17f), cw, chh, edit, sel == "player", { sel = "player"; tab = "player" },
+        Movable(th.f("px", 0.05f), th.f("py", 0.60f), th.f("pw", 0.90f), th.f("ph", 0.17f), cw, chh, edit, sel == "player", { sel = "player"; tab = "player"; panel = false },
             { x, y, w, h -> HomeStore.update { it.put("px", x.toDouble()).put("py", y.toDouble()).put("pw", w.toDouble()).put("ph", h.toDouble()) } }) {
             PlayerWidget(vm, np, th) { if (!edit) openFull() }
         }
         Row(Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Surface(shape = RoundedCornerShape(20.dp), color = Color.Black.copy(alpha = 0.45f), modifier = Modifier.clickable { edit = !edit }) {
+            if (edit && !panel) Surface(shape = RoundedCornerShape(20.dp), color = Color.Black.copy(alpha = 0.45f), modifier = Modifier.clickable { panel = true }) {
+                Text(tr("Options"), Modifier.padding(horizontal = 14.dp, vertical = 8.dp), color = Color.White)
+            }
+            Surface(shape = RoundedCornerShape(20.dp), color = Color.Black.copy(alpha = 0.45f), modifier = Modifier.clickable { edit = !edit; panel = edit }) {
                 Text(tr(if (edit) "Done" else "Edit"), Modifier.padding(horizontal = 14.dp, vertical = 8.dp), color = Color.White)
             }
+            if (!edit) Box {
+                Surface(shape = RoundedCornerShape(20.dp), color = Color.Black.copy(alpha = 0.45f), modifier = Modifier.clickable { menu = true }) {
+                    Text(tr("Menu"), Modifier.padding(horizontal = 14.dp, vertical = 8.dp), color = Color.White)
+                }
+                androidx.compose.material3.DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    listOf(1 to "Library", 2 to "Sources", 3 to "Settings").forEach { (i, l) ->
+                        androidx.compose.material3.DropdownMenuItem(text = { Text(tr(l)) }, onClick = { menu = false; goTab(i) })
+                    }
+                }
+            }
         }
-        if (edit) {
+        if (edit && panel) {
             Surface(
                 Modifier.align(Alignment.BottomCenter).fillMaxWidth().heightIn(max = 330.dp),
                 shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp), tonalElevation = 8.dp,

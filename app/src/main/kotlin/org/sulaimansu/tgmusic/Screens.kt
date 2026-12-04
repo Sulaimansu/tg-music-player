@@ -111,7 +111,7 @@ fun MainScaffold(vm: AppViewModel) {
     Box(Modifier.fillMaxSize()) {
         Scaffold(
             bottomBar = {
-                Column(Modifier.padding(horizontal = 12.dp).padding(bottom = 8.dp).navigationBarsPadding(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (tab != 0) Column(Modifier.padding(horizontal = 12.dp).padding(bottom = 8.dp).navigationBarsPadding(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (np.hasItem) MiniPlayer(vm, np) { full = true }
                     Surface(
                         shape = RoundedCornerShape(32.dp),
@@ -155,7 +155,7 @@ fun MainScaffold(vm: AppViewModel) {
                     label = "tabs",
                 ) { t ->
                     when (t) {
-                        0 -> HomeScreen(vm, np, tab == 0 && !full) { full = true }
+                        0 -> HomeScreen(vm, np, tab == 0 && !full, { i -> if (bot != null) vm.closeBot(); storage = false; if (i == 1) libReset++; tab = i }) { full = true }
                         1 -> LibraryScreen(vm, { tab = 2 }, { story = true }, libReset)
                         2 -> SourcesScreen(vm)
                         else -> SettingsScreen(vm) { storage = true }
