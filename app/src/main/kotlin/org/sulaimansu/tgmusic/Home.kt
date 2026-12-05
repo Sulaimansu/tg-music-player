@@ -319,6 +319,7 @@ private fun LyricsWidget(vm: AppViewModel, np: NowPlaying, th: HT) {
         }
     }
     val pos by produceState(0L) { while (true) { value = vm.position(); delay(150) } }
+    val offsetMs by Settings.lyricsOffsetMs.collectAsState() // same manual "Lyrics timing" as the Player
     val l = res ?: return
     val fam = fontFor(th.s("lFont", "system"), th.s("lFile", ""))
     val align = when (th.s("lAlign", "center")) { "start" -> TextAlign.Start; "end" -> TextAlign.End; else -> TextAlign.Center }
@@ -329,7 +330,7 @@ private fun LyricsWidget(vm: AppViewModel, np: NowPlaying, th: HT) {
     val cur: Int
     if (l.synced.isNotEmpty()) {
         lines = l.synced.map { it.second.ifBlank { "\u266A" } }
-        cur = l.synced.indexOfLast { it.first <= pos + 300 }.coerceAtLeast(0)
+        cur = l.synced.indexOfLast { it.first <= pos + 300 + offsetMs }.coerceAtLeast(0)
     } else {
         lines = l.plain.lines().filter { it.isNotBlank() }
         cur = 0
