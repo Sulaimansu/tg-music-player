@@ -5,11 +5,16 @@
 A small open-source Android app that plays the music from your Telegram channels and groups.
 Kotlin, Jetpack Compose, TDLib (via tdl-coroutines) and Media3.
 
-- Sign in inside the app (phone, code, 2FA password)
-- Pick a channel or group
-- Track list built from its audio messages
-- Background playback with a media notification (play/pause, next/previous, seek)
-- Tracks are downloaded with TDLib on demand and cached on the device
+## Features
+
+- Sign in inside the app, pick channels and groups as sources, and browse their audio as a library
+- Background playback with a media notification, on-demand downloads, and a queue that is restored on restart
+- Customizable Home screen with themes: player, lyrics, clock, visualizer, particles, and your own picture or video background
+- Synced lyrics with an adjustable timing offset
+- Song card with video export
+- Live wallpaper (experimental) that shows your Home
+- Launcher widgets: tab shortcut and next-theme switch
+- English and Arabic interface
 
 ## Online lookups (optional)
 
@@ -22,7 +27,7 @@ Nothing else is sent, and requests carry the User-Agent `RythmGram/<version> (ht
 
 ## Install
 
-Download the APK from the [Releases](../../releases) page.
+Download the APK from the [Releases](../../releases) page and install it (Android 7.0 or newer).
 
 ## Build
 
@@ -36,7 +41,9 @@ tg.api.hash=your_api_hash
 ```
 
 Then `gradle assembleRelease`. In CI they come from the repository secrets `TG_API_ID` and `TG_API_HASH`.
-Pushing a tag like `v0.1.0` builds the APK and publishes a GitHub Release.
+Pushing a tag like `v0.1.0` builds the APK and publishes a GitHub Release. Release builds are signed in CI with a key held in the repository secrets; a local build is not signed with it.
+
+Notes: all app data (library, queue, Home themes, settings) is stored as JSON in the app's private folder on the device. There is no server and no analytics.
 
 ## License
 
