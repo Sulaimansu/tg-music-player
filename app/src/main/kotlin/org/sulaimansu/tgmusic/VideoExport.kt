@@ -36,6 +36,7 @@ object VideoExport {
     /** Why the last export failed (stage + exception), shown to the user; null when it worked. */
     @Volatile var lastError: String? = null
     @Volatile private var stage = "start"
+    @Volatile private var pcmT0Ns = 0L
 
     /** PCM tap installed while recording; Spectrum.pcmRecorder receives 16-bit PCM chunks with Spectrum.pcmRate/pcmChannels set. */
     class Result(val uri: Uri, val shared: Boolean)
@@ -50,7 +51,18 @@ object VideoExport {
         lastError = null
         stage = "start"
         val pcm = java.io.ByteArrayOutputStream()
-        Spectrum.pcmRecorder = { b -> synchronized(pcm) { pcm.write(b, 0, b.size) } }
+        pcmT0Ns = 0L
+        Spectrum.pcmRecorder = { b ->
+            synchronized(pcm) {
+                if (pcm.size() == 0) {
+                    // wall-clock start of the first retained sample (same clock the encoder surface stamps frames with)
+                    val r = if (Spectrum.pcmRate > 0) Spectrum.pcmRate else 44100
+                    val ch = if (Spectrum.pcmChannels > 0) Spectrum.pcmChannels else 2
+                    pcmT0Ns = System.nanoTime() - (b.size / (2 * ch)).toLong() * 1_000_000_000L / r
+                }
+                pcm.write(b, 0, b.size)
+            }
+        }
         try {
             val tmp = File(ctx.cacheDir, "story_export.mp4")
             if (tmp.exists()) tmp.delete()
@@ -187,8 +199,6 @@ object VideoExport {
         val totalNs = seconds * 1_000_000_000L
         var useHw = true
         val dens = androidx.compose.ui.unit.Density(1f)
-        // audio recorded before the first frame belongs to setup, not to the video
-        synchronized(pcm) { pcm.reset() }
         val start = System.nanoTime()
         var frame = 0
         while (System.nanoTime() - start < totalNs) {
@@ -248,14 +258,20 @@ object VideoExport {
         // audio: encode the PCM collected during the same window, timestamps aligned to the video timeline
         val pcmBytes = synchronized(pcm) { pcm.toByteArray() }
         val frameBytes = 2 * channels
-        var off = 0
-        var pts = silenceUs // audio timeline starts at 0 like the rebased video, after the silence primer
-        while (off < pcmBytes.size) {
+        // Align the audio to the first video frame by wall clock: the PCM tap started recording at pcmT0Ns, the first
+        // frame landed at firstVideoPts. Drop the audio that came before the frame, or delay it if it came after.
+        val diffUs = if (pcmT0Ns > 0L && firstVideoPts >= 0) firstVideoPts - pcmT0Ns / 1000L else 0L
+        val silenceFrames = silenceUs * rate / 1_000_000L
+        val skipFrames = if (diffUs > 0) diffUs * rate / 1_000_000L + silenceFrames else 0L
+        var off = (skipFrames * frameBytes).coerceAtMost(pcmBytes.size.toLong()).toInt()
+        val endB = minOf(pcmBytes.size.toLong(), off + seconds.toLong() * rate * frameBytes).toInt() // never longer than the video
+        var pts = if (diffUs > 0) silenceUs else maxOf(silenceUs, -diffUs)
+        while (off < endB) {
             val i = aenc.dequeueInputBuffer(10_000)
             if (i >= 0) {
                 val buf = aenc.getInputBuffer(i)!!
                 buf.clear()
-                val n = minOf(buf.remaining(), pcmBytes.size - off, frameBytes * 1024)
+                val n = minOf(buf.remaining(), endB - off, frameBytes * 1024)
                 val aligned = n / frameBytes * frameBytes
                 buf.put(pcmBytes, off, aligned)
                 aenc.queueInputBuffer(i, 0, aligned, pts, 0)
