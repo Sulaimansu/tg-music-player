@@ -55,6 +55,7 @@ class ShortcutWidget : AppWidgetProvider() {
             val icon = WIDGET_TABS.firstOrNull { it.first == tab }?.third ?: R.drawable.wi_home
             val rv = RemoteViews(c.packageName, R.layout.widget_shortcut)
             rv.setImageViewResource(R.id.w_icon, icon)
+            rv.setTextViewText(R.id.w_label, runCatching { tr(WIDGET_TABS.firstOrNull { it.first == tab }?.second ?: "Home") }.getOrDefault("Home"))
             val i = Intent(c, MainActivity::class.java).putExtra("tab", tab).setData(android.net.Uri.parse("rythmgram://tab/$tab")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             rv.setOnClickPendingIntent(R.id.w_root, PendingIntent.getActivity(c, id, i, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
             return rv
