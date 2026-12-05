@@ -957,6 +957,25 @@ fun SettingsScreen(vm: AppViewModel, openStorage: () -> Unit) {
                         runCatching { wctx.startActivity(android.content.Intent(android.app.WallpaperManager.ACTION_LIVE_WALLPAPER_CHOOSER).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
                     }
                 }, modifier = Modifier.padding(top = 6.dp)) { Text(tr("Set as live wallpaper")) }
+                var showWLog by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+                androidx.compose.material3.TextButton(onClick = { showWLog = true }) { Text(tr("Wallpaper log")) }
+                if (showWLog) {
+                    WLog.init(wctx)
+                    androidx.compose.material3.AlertDialog(
+                        onDismissRequest = { showWLog = false },
+                        title = { Text("Wallpaper log (level " + WLog.level + ")") },
+                        text = { Text(WLog.read(), style = MaterialTheme.typography.bodySmall, modifier = Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) },
+                        confirmButton = {
+                            Row {
+                                androidx.compose.material3.TextButton(onClick = {
+                                    runCatching { wctx.startActivity(android.content.Intent.createChooser(android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, WLog.read()), null).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                                }) { Text("Share") }
+                                androidx.compose.material3.TextButton(onClick = { WLog.clear(); WLog.level = 3; showWLog = false }) { Text("Clear, level 3") }
+                            }
+                        },
+                        dismissButton = { androidx.compose.material3.TextButton(onClick = { showWLog = false }) { Text(tr("Cancel")) } },
+                    )
+                }
             }
         }
         SwitchRow("Remember what I listen to", "Keeps a private listening history on this phone for a future summary. It never leaves the phone.", trackOn, true) { Settings.setTrackListening(it) }

@@ -10,6 +10,8 @@ import android.util.Log
 import android.view.Display
 import android.view.SurfaceHolder
 import android.view.WindowManager
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.ComposeView
@@ -24,6 +26,46 @@ import androidx.savedstate.SavedStateRegistry
 import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+
+/** Diagnostics for the wallpaper: a small log file the app can show, and the render level (3 = full Home, 2 = Compose text, 1 = plain View). */
+object WLog {
+    private var app: Context? = null
+    private val sdf = java.text.SimpleDateFormat("HH:mm:ss.SSS", java.util.Locale.US)
+    fun init(c: Context) { app = c.applicationContext }
+    private fun file() = app?.let { java.io.File(it.filesDir, "wallpaper.log") }
+    private fun prefs() = app?.getSharedPreferences("wp", Context.MODE_PRIVATE)
+    @Synchronized fun i(msg: String) {
+        Log.i("HomeWallpaper", msg)
+        runCatching {
+            val f = file() ?: return
+            if (f.length() > 60_000) f.writeText(f.readText().takeLast(20_000))
+            f.appendText(sdf.format(java.util.Date()) + " " + msg + "\n")
+        }
+    }
+    fun e(msg: String, t: Throwable) = i(msg + ": " + Log.getStackTraceString(t).take(2500))
+    fun read(): String = runCatching { file()?.takeIf { it.exists() }?.readText()?.takeLast(6000) }.getOrNull().orEmpty().ifBlank { "(empty)" }
+    fun clear() { runCatching { file()?.delete() } }
+    var level: Int
+        get() = prefs()?.getInt("level", 3) ?: 3
+        set(v) { prefs()?.edit()?.putInt("level", v.coerceIn(1, 3))?.commit() }
+    var active: Boolean
+        get() = prefs()?.getBoolean("active", false) ?: false
+        set(v) { prefs()?.edit()?.putBoolean("active", v)?.commit() }
+    private var hooked = false
+    /** A crash while the wallpaper was running is recorded, and the next start uses a simpler level. */
+    fun hook() {
+        if (hooked) return
+        hooked = true
+        val prev = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { th, ex ->
+            runCatching {
+                e("CRASH on ${th.name} (level ${level}, wallpaper active=$active)", ex)
+                if (active) { val l = level; level = if (l > 1) l - 1 else 1; active = false; i("next start uses level $level") }
+            }
+            prev?.uncaughtException(th, ex)
+        }
+    }
+}
 
 /**
  * Live wallpaper (experiment). The app renders its own Compose Home in a Presentation on an app-owned VirtualDisplay
@@ -43,19 +85,20 @@ class HomeWallpaperService : WallpaperService() {
 
         override fun onCreate(surfaceHolder: SurfaceHolder) {
             super.onCreate(surfaceHolder)
-            // render at 75% of the screen: lighter on the GPU, the system scales it up to the screen
-            val dm = resources.displayMetrics
-            surfaceHolder.setFixedSize(((dm.widthPixels * SCALE).toInt() and 1.inv()).coerceAtLeast(2), ((dm.heightPixels * SCALE).toInt() and 1.inv()).coerceAtLeast(2))
+            WLog.init(applicationContext); WLog.hook()
+            WLog.i("engine created (level ${WLog.level}, preview=$isPreview)")
         }
 
         override fun onSurfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
             super.onSurfaceChanged(holder, format, width, height)
             surfaceW = width; surfaceH = height; surfaceOk = true
+            WLog.i("surface changed ${width}x$height format=$format visible=$visible")
             teardown()
             if (visible) build()
         }
 
         override fun onSurfaceDestroyed(holder: SurfaceHolder) {
+            WLog.i("surface destroyed")
             surfaceOk = false
             teardown()
             super.onSurfaceDestroyed(holder)
@@ -63,6 +106,7 @@ class HomeWallpaperService : WallpaperService() {
 
         override fun onVisibilityChanged(v: Boolean) {
             visible = v
+            WLog.i("visibility $v")
             if (v) { if (surfaceOk && pres == null) build() } else teardown() // nothing runs while the wallpaper is hidden
         }
 
@@ -73,25 +117,33 @@ class HomeWallpaperService : WallpaperService() {
 
         private fun build() {
             if (surfaceW < 2 || surfaceH < 2) return
+            val level = WLog.level
             try {
                 val dm = getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
-                val dpi = (resources.displayMetrics.densityDpi * SCALE).toInt().coerceAtLeast(60)
-                val flags = DisplayManager.VIRTUAL_DISPLAY_FLAG_PRESENTATION or DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY
-                val d = dm.createVirtualDisplay("RythmGramHome", surfaceW, surfaceH, dpi, surfaceHolder.surface, flags)
+                val dpi = resources.displayMetrics.densityDpi
+                val surface = surfaceHolder.surface
+                WLog.i("build level $level ${surfaceW}x$surfaceH dpi=$dpi surfaceValid=${surface?.isValid}")
+                val base = DisplayManager.VIRTUAL_DISPLAY_FLAG_PRESENTATION or DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY
+                val d = dm.createVirtualDisplay("RythmGramHome", surfaceW, surfaceH, dpi, surface, base)
                     ?: throw IllegalStateException("createVirtualDisplay returned null")
                 vd = d
-                val p = HomePresentation(this@HomeWallpaperService, d.display, AppVm.get(application))
+                WLog.i("virtual display created: id=${d.display.displayId} state=${d.display.state} flags=${d.display.flags}")
+                WLog.active = true
+                val p = HomePresentation(this@HomeWallpaperService, d.display, AppVm.get(application), level)
                 pres = p
                 p.show()
-                Log.i("HomeWallpaper", "started ${surfaceW}x$surfaceH dpi=$dpi")
+                WLog.i("presentation shown (level $level)")
             } catch (e: Throwable) {
-                Log.e("HomeWallpaper", "start failed", e)
+                WLog.e("start failed at level $level", e)
                 lastError = "${e.javaClass.simpleName}: ${e.message}"
+                WLog.active = false
                 teardown()
             }
         }
 
         private fun teardown() {
+            if (pres != null || vd != null) WLog.i("teardown")
+            WLog.active = false
             runCatching { pres?.dismiss() }
             pres = null
             runCatching { vd?.release() }
@@ -100,14 +152,13 @@ class HomeWallpaperService : WallpaperService() {
     }
 
     companion object {
-        private const val SCALE = 0.75f
-        /** Last reason the wallpaper failed to start (kept for diagnostics). */
+                /** Last reason the wallpaper failed to start (kept for diagnostics). */
         @Volatile var lastError: String? = null
     }
 }
 
 /** A window on the virtual display hosting the Compose Home, with the lifecycle owners Compose needs outside an Activity. */
-private class HomePresentation(ctx: Context, display: Display, private val vm: AppViewModel) :
+private class HomePresentation(ctx: Context, display: Display, private val vm: AppViewModel, private val level: Int) :
     Presentation(ctx, display), LifecycleOwner, SavedStateRegistryOwner, ViewModelStoreOwner {
 
     private val registry = LifecycleRegistry(this)
@@ -123,6 +174,17 @@ private class HomePresentation(ctx: Context, display: Display, private val vm: A
         saved.performRestore(null)
         registry.currentState = Lifecycle.State.CREATED
         window?.addFlags(WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED)
+        if (level <= 1) {
+            // no Compose at all: tells whether the virtual display itself reaches the wallpaper surface
+            val tv = android.widget.TextView(context).apply {
+                text = "RythmGram wallpaper test, level 1\nThe virtual display works."
+                textSize = 24f; gravity = android.view.Gravity.CENTER
+                setTextColor(android.graphics.Color.WHITE); setBackgroundColor(0xFF203060.toInt())
+            }
+            setContentView(tv)
+            WLog.i("level 1 view set")
+            return
+        }
         val cv = ComposeView(context)
         setContentView(cv)
         val decor = window!!.decorView
@@ -130,8 +192,14 @@ private class HomePresentation(ctx: Context, display: Display, private val vm: A
         decor.setViewTreeSavedStateRegistryOwner(this)
         decor.setViewTreeViewModelStoreOwner(this)
         cv.setContent {
-            TgTheme { WallpaperHome(vm) }
+            androidx.compose.runtime.LaunchedEffect(Unit) { WLog.i("composition running (level $level)") }
+            if (level == 2) {
+                androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color(0xFF204060)), contentAlignment = androidx.compose.ui.Alignment.Center) {
+                    androidx.compose.material3.Text("RythmGram wallpaper test, level 2\nCompose works.", color = androidx.compose.ui.graphics.Color.White)
+                }
+            } else TgTheme { WallpaperHome(vm) }
         }
+        WLog.i("compose view set (level $level)")
     }
 
     override fun onStart() {
