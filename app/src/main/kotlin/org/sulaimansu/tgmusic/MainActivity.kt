@@ -50,9 +50,16 @@ class MainActivity : ComponentActivity() {
         Thread { runCatching { Library.flush(); Online.saveGenres(); QueueStore.flush() } }.start()
     }
 
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        Nav.fromIntent(intent)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        Nav.fromIntent(intent)
         if (Build.VERSION.SDK_INT >= 33) notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         setContent {
             TgTheme {

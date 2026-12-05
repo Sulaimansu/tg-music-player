@@ -103,6 +103,11 @@ fun MainScaffold(vm: AppViewModel) {
     var storage by remember { mutableStateOf(false) }
     var story by remember { mutableStateOf(false) }
     var libReset by remember { mutableIntStateOf(0) }
+    // a launcher widget asked for a tab
+    val wantTab by Nav.pendingTab.collectAsState()
+    androidx.compose.runtime.LaunchedEffect(wantTab) {
+        wantTab?.let { t -> if (bot != null) vm.closeBot(); storage = false; full = false; if (t == 1) libReset++; tab = t; Nav.pendingTab.value = null }
+    }
     // back from another tab returns to the library before the app closes
     BackHandler(enabled = tab != 0 && bot == null && !storage && !full) { tab = 0 }
     BackHandler(enabled = storage && !full) { storage = false }
