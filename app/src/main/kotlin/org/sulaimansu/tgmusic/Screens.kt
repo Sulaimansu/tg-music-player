@@ -156,7 +156,7 @@ fun MainScaffold(vm: AppViewModel) {
                     label = "tabs",
                 ) { t ->
                     when (t) {
-                        0 -> HomeScreen(vm, np, tab == 0 && !full, { i -> if (bot != null) vm.closeBot(); storage = false; if (i == 1) libReset++; tab = i }) { full = true }
+                        0 -> HomeScreen(vm, np, tab == 0 && !full, { i -> if (bot != null) vm.closeBot(); storage = false; if (i == 1) libReset++; tab = i }, openFull = { full = true })
                         1 -> LibraryScreen(vm, { tab = 2 }, { story = true }, libReset)
                         2 -> SourcesScreen(vm)
                         else -> SettingsScreen(vm) { storage = true }
