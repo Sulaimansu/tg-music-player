@@ -15,3 +15,16 @@ class TgApp : Application() {
         Tdl.start(this)
     }
 }
+
+/**
+ * The one AppViewModel for the whole process, held by the Application instead of by an Activity: the Activity and
+ * the live wallpaper share it (one player connection, one queue restore, one save loop). Main thread only.
+ */
+object AppVm {
+    private val owner = object : androidx.lifecycle.ViewModelStoreOwner {
+        override val viewModelStore = androidx.lifecycle.ViewModelStore()
+    }
+
+    fun get(app: android.app.Application): AppViewModel =
+        androidx.lifecycle.ViewModelProvider(owner, androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.getInstance(app))[AppViewModel::class.java]
+}
