@@ -7,13 +7,16 @@ Kotlin, Jetpack Compose, TDLib (via tdl-coroutines) and Media3.
 
 ## Features
 
-- Sign in inside the app, pick channels and groups as sources, and browse their audio as a library
-- Background playback with a media notification, on-demand downloads, and a queue that is restored on restart
-- Customizable Home screen with themes: player, lyrics, clock, visualizer, particles, and your own picture or video background
-- Synced lyrics with an adjustable timing offset
-- Song card with video export
-- Live wallpaper (experimental) that shows your Home
-- Launcher widgets: tab shortcut and next-theme switch
+- Telegram sign-in (phone, code, 2FA)
+- Channels and groups as sources; their audio messages form the library
+- Background playback with media notification
+- On-demand downloads with a local cache
+- Queue and position restored on restart
+- Home screen with saved themes: player, lyrics, clock, visualizer, particles, picture or video background
+- Synced lyrics with a timing offset setting
+- Song card, exportable as video
+- Live wallpaper of the Home screen (experimental)
+- Launcher widgets: tab shortcut, next-theme switch
 - English and Arabic interface
 
 ## Online lookups (optional)
