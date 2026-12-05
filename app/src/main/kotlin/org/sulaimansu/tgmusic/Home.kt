@@ -236,7 +236,7 @@ internal fun Movable(
 // ---------- widgets ----------
 
 @Composable
-private fun PlayerWidget(vm: AppViewModel, np: NowPlaying, th: HT, onOpen: () -> Unit) {
+private fun PlayerWidget(vm: AppViewModel, np: NowPlaying, th: HT, plain: Boolean = false, onOpen: () -> Unit) {
     val mode = th.s("pColor", "dark")
     val glass = th.f("pGlass", 0.55f)
     val base = when (mode) {
@@ -248,11 +248,11 @@ private fun PlayerWidget(vm: AppViewModel, np: NowPlaying, th: HT, onOpen: () ->
     val shape = RoundedCornerShape(th.i("pRadius", 24).dp)
     val cc by vm.currentCover.collectAsState()
     val cb = if (cc.key == np.key) (cc.bmp ?: cc.mini) else null
-    val layout = th.s("pLayout", "card")
+    val layout = th.s("pLayout", "card").let { if (plain && it == "cover") "card" else it }
     val showCover = th.b("pCover", true)
     val showArtist = th.b("pArtist", true)
-    val showButtons = th.b("pButtons", true)
-    val showProgress = th.b("pProgress", true)
+    val showButtons = !plain && th.b("pButtons", true)
+    val showProgress = !plain && th.b("pProgress", true)
     Box(Modifier.fillMaxSize().clip(shape).background(base.copy(alpha = glass)).clickable { onOpen() }) {
         if (!np.hasItem) {
             Text(tr("Nothing playing"), Modifier.align(Alignment.Center), color = fg.copy(alpha = 0.7f))
@@ -399,7 +399,7 @@ private fun ClockWidget(th: HT) {
 // ---------- screen ----------
 
 @Composable
-fun HomeScreen(vm: AppViewModel, np: NowPlaying, active: Boolean, goTab: (Int) -> Unit, openFull: () -> Unit) {
+fun HomeScreen(vm: AppViewModel, np: NowPlaying, active: Boolean, goTab: (Int) -> Unit, openFull: () -> Unit, wallpaper: Boolean = false) {
     val themes by HomeStore.themes.collectAsState()
     val activeId by HomeStore.activeId.collectAsState()
     val th = remember(themes, activeId) { HomeStore.active() }
@@ -422,7 +422,7 @@ fun HomeScreen(vm: AppViewModel, np: NowPlaying, active: Boolean, goTab: (Int) -
     var tab by remember { mutableStateOf("player") }
     var chrome by remember { mutableStateOf(true) }
     // keep the screen on while Home is visible; released automatically when Home leaves composition or the app backgrounds
-    BoxWithConstraints(Modifier.fillMaxSize().background(Color(0xFF101014)).then(if (active) Modifier.keepScreenOn() else Modifier)) {
+    BoxWithConstraints(Modifier.fillMaxSize().background(Color(0xFF101014)).then(if (active && !wallpaper) Modifier.keepScreenOn() else Modifier)) {
         val d = LocalDensity.current
         val cw = with(d) { maxWidth.toPx() }
         val chh = with(d) { maxHeight.toPx() }
@@ -441,13 +441,13 @@ fun HomeScreen(vm: AppViewModel, np: NowPlaying, active: Boolean, goTab: (Int) -
         }
         Movable(th.f("px", 0.05f), th.f("py", 0.60f), th.f("pw", 0.90f), th.f("ph", 0.17f), cw, chh, edit, sel == "player", { sel = "player"; tab = "player"; panel = false },
             { x, y, w, h -> HomeStore.update { it.put("px", x.toDouble()).put("py", y.toDouble()).put("pw", w.toDouble()).put("ph", h.toDouble()) } }) {
-            PlayerWidget(vm, np, th) { if (!edit) openFull() }
+            PlayerWidget(vm, np, th, plain = wallpaper) { if (!edit) openFull() }
         }
         if (th.b("visOn", false)) {
             Movable(th.f("vx", 0.05f), th.f("vy", 0.84f), th.f("vw", 0.90f), th.f("vh", 0.10f), cw, chh, edit, sel == "vis", { sel = "vis"; tab = "vis"; panel = false },
                 { x, y, w, h -> HomeStore.update { it.put("vx", x.toDouble()).put("vy", y.toDouble()).put("vw", w.toDouble()).put("vh", h.toDouble()) } }) { VisWidget(vm, np) }
         }
-        androidx.compose.animation.AnimatedVisibility(chrome || edit, enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(200)), exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(300)), modifier = Modifier.align(Alignment.TopEnd)) {
+        androidx.compose.animation.AnimatedVisibility((chrome && !wallpaper) || edit, enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(200)), exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(300)), modifier = Modifier.align(Alignment.TopEnd)) {
         Row(Modifier.statusBarsPadding().padding(8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             if (edit && !panel) Surface(shape = RoundedCornerShape(20.dp), color = Color.Black.copy(alpha = 0.45f), modifier = Modifier.clickable { panel = true }) {
                 Text(tr("Options"), Modifier.padding(horizontal = 14.dp, vertical = 8.dp), color = Color.White)

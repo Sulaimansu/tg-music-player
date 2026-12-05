@@ -944,6 +944,21 @@ fun SettingsScreen(vm: AppViewModel, openStorage: () -> Unit) {
             Text(tr("Positive shows each line earlier. Lines already show 0.3 s early."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Slider(value = lo / 1000f, onValueChange = { Settings.setLyricsOffset((Math.round(it * 10) * 100)) }, valueRange = -1f..1f)
         }
+        run {
+            val wctx = androidx.compose.ui.platform.LocalContext.current
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+                Text(tr("Live wallpaper (experiment)"), style = MaterialTheme.typography.bodyMedium)
+                Text(tr("Shows your Home (background, particles, visualizer, lyrics, song name) as the home screen wallpaper. Experimental: it may show a black screen on some phones, and it uses more battery."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                androidx.compose.material3.OutlinedButton(onClick = {
+                    runCatching {
+                        wctx.startActivity(android.content.Intent(android.app.WallpaperManager.ACTION_CHANGE_LIVE_WALLPAPER)
+                            .putExtra(android.app.WallpaperManager.EXTRA_LIVE_WALLPAPER_COMPONENT, android.content.ComponentName(wctx, HomeWallpaperService::class.java)))
+                    }.onFailure {
+                        runCatching { wctx.startActivity(android.content.Intent(android.app.WallpaperManager.ACTION_LIVE_WALLPAPER_CHOOSER).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                    }
+                }, modifier = Modifier.padding(top = 6.dp)) { Text(tr("Set as live wallpaper")) }
+            }
+        }
         SwitchRow("Remember what I listen to", "Keeps a private listening history on this phone for a future summary. It never leaves the phone.", trackOn, true) { Settings.setTrackListening(it) }
         SwitchRow("Online lookups", "Fill in genres (MusicBrainz) and fetch lyrics (LRCLIB). Sends only title, artist, album and duration. Covers never use the internet.", online, true) { Settings.setOnlineLookups(it) }
         SwitchRow("Hide duplicates", "Show a song once when the same song is in several sources", hideDup, true) { Settings.setHideDuplicates(it) }
