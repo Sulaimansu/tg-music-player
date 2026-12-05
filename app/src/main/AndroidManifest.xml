@@ -75,6 +75,11 @@
         <activity android:name=".ShortcutConfigActivity" android:exported="true" android:theme="@android:style/Theme.DeviceDefault.Dialog">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" /></intent-filter>
         </activity>
+        <activity android:name=".ThemeSwitchActivity" android:exported="false" android:theme="@android:style/Theme.NoDisplay"
+            android:taskAffinity="" android:excludeFromRecents="true" android:noHistory="true" />
+        <activity android:name=".ThemeConfigActivity" android:exported="true" android:theme="@android:style/Theme.NoDisplay">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" /></intent-filter>
+        </activity>
         <receiver android:name=".ThemeWidget" android:exported="false" android:label="RythmGram next theme">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_theme" />
