@@ -150,10 +150,11 @@ fun StoryScreen(vm: AppViewModel, np: NowPlaying, onClose: () -> Unit) {
     )
     // bass energy from the real spectrum, smoothed: fast attack, slow release
     var energy by remember { mutableStateOf(0f) }
+    val capMs = LocalFrameCapMs.current
     LaunchedEffect(np.isPlaying, pulseOn) {
         var last = 0L
         while (true) {
-            val now = androidx.compose.runtime.withFrameNanos { it }
+            val now = capFrame(capMs, last)
             val dt = if (last == 0L) 0.016f else ((now - last) / 1e9f).coerceAtMost(0.05f)
             last = now
             val b = Spectrum.bands
@@ -323,12 +324,13 @@ internal fun Visualizer(np: NowPlaying, pos: Long, accent: Color, modifier: Modi
     val n = 44
     val vals = remember { FloatArray(n) }
     var tick by remember { mutableStateOf(0L) }
+    val capMs = LocalFrameCapMs.current
     LaunchedEffect(np.isPlaying) {
         var last = 0L
         while (true) {
             // settled-frame skip: paused and every bar at rest means a static frame, so wake only occasionally and skip the redraw
             if (!np.isPlaying && vals.all { it < 0.002f }) { delay(400); last = 0; continue }
-            val now = androidx.compose.runtime.withFrameNanos { it }
+            val now = capFrame(capMs, last)
             val dt = if (last == 0L) 0.016f else ((now - last) / 1e9f).coerceAtMost(0.05f)
             last = now
             val live = np.isPlaying && Spectrum.live
@@ -415,12 +417,13 @@ internal fun Particles(style: String, modifier: Modifier, reactive: Boolean = tr
     }
     var t by remember { mutableStateOf(0f) }
     var boost by remember { mutableStateOf(0f) }
+    val capMs = LocalFrameCapMs.current
     LaunchedEffect(style, reactive) {
         var last = 0L
         var e = 0f
         while (true) {
             // settled-frame skip: no live music and no pulse left, so the drift runs at ~30 fps instead of full refresh
-            val now = if (!Spectrum.live && e < 0.002f) { delay(33); System.nanoTime() } else androidx.compose.runtime.withFrameNanos { it }
+            val now = if (!Spectrum.live && e < 0.002f) { delay(maxOf(33L, capMs)); System.nanoTime() } else capFrame(capMs, last)
             val dt = if (last == 0L) 0.016f else ((now - last) / 1e9f).coerceAtMost(0.05f)
             last = now
             // they follow the music: faster and a little bigger with energy, and a quick jump on each beat

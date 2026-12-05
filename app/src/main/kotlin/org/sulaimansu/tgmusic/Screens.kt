@@ -957,6 +957,19 @@ fun SettingsScreen(vm: AppViewModel, openStorage: () -> Unit) {
                         runCatching { wctx.startActivity(android.content.Intent(android.app.WallpaperManager.ACTION_LIVE_WALLPAPER_CHOOSER).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
                     }
                 }, modifier = Modifier.padding(top = 6.dp)) { Text(tr("Set as live wallpaper")) }
+                WLog.init(wctx)
+                var wfps by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(WLog.fps) }
+                var wlock by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(WLog.pauseLocked) }
+                Text(tr("Wallpaper frame rate (applies next time the wallpaper starts)"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
+                Row {
+                    listOf(60, 30, 15).forEach { f ->
+                        androidx.compose.material3.TextButton(onClick = { WLog.fps = f; wfps = f }) { Text((if (wfps == f) "\u25CF " else "") + f + " fps") }
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(tr("Pause the wallpaper when the phone is locked"), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                    Switch(checked = wlock, onCheckedChange = { WLog.pauseLocked = it; wlock = it })
+                }
                 var showWLog by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
                 androidx.compose.material3.TextButton(onClick = { showWLog = true }) { Text(tr("Wallpaper log")) }
                 if (showWLog) {

@@ -98,6 +98,21 @@ import kotlin.math.abs
 import kotlin.math.min
 import kotlin.math.roundToInt
 
+// ---------- wallpaper mode helpers ----------
+
+/** True when Home is drawn as the live wallpaper. */
+val LocalWallpaperMode = androidx.compose.runtime.compositionLocalOf { false }
+/** Minimum milliseconds between animation frames (0 = every frame). Set by the wallpaper from its fps setting. */
+val LocalFrameCapMs = androidx.compose.runtime.compositionLocalOf { 0L }
+
+/** Next animation frame time in nanos, skipping frames until at least capMs passed since `last`. */
+suspend fun capFrame(capMs: Long, last: Long): Long {
+    while (true) {
+        val n = androidx.compose.runtime.withFrameNanos { it }
+        if (capMs <= 0L || last == 0L || (n - last) / 1_000_000L >= capMs - 3) return n
+    }
+}
+
 // ---------- background ----------
 
 @Composable
@@ -138,7 +153,14 @@ private fun VideoBackground(path: File, active: Boolean) {
             prepare()
         }
     }
-    DisposableEffect(player) { onDispose { runCatching { player.release() } } }
+    DisposableEffect(player) {
+        val ls = object : Player.Listener {
+            override fun onPlayerError(error: androidx.media3.common.PlaybackException) { WLog.i("video error: " + error.errorCodeName + " " + error.message) }
+            override fun onRenderedFirstFrame() { WLog.i("video first frame rendered") }
+        }
+        player.addListener(ls)
+        onDispose { runCatching { player.removeListener(ls); player.release() } }
+    }
     LaunchedEffect(active, player) { runCatching { player.playWhenReady = active } }
     // pause when the app goes to the background
     val owner = ctx as? androidx.lifecycle.LifecycleOwner
@@ -321,6 +343,7 @@ private fun LyricsWidget(vm: AppViewModel, np: NowPlaying, th: HT) {
     val pos by produceState(0L) { while (true) { value = vm.position(); delay(150) } }
     val offsetMs by Settings.lyricsOffsetMs.collectAsState() // same manual "Lyrics timing" as the Player
     val l = res ?: return
+    if (LocalWallpaperMode.current && l.synced.isEmpty()) return // wallpaper shows only timestamp-synced lyrics
     val fam = fontFor(th.s("lFont", "system"), th.s("lFile", ""))
     val align = when (th.s("lAlign", "center")) { "start" -> TextAlign.Start; "end" -> TextAlign.End; else -> TextAlign.Center }
     val color = Color(th.l("lColor", 0xFFFFFFFF))
